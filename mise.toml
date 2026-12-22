@@ -1,0 +1,52 @@
+# Toolchain and task runner. `mise install` then `mise tasks` to list operations.
+[settings]
+experimental = true
+
+[tools]
+go = "1.27.5"
+
+[env]
+GOCACHE = "{{config_root}}/.gocache"
+
+[tasks."agent:test"]
+description = "Agent Go tests"
+dir = "agent"
+run = "go test ./..."
+sources = ["**/*.go", "go.mod", "go.sum"]
+outputs = []
+
+[tasks."agent:vet"]
+description = "Agent go vet"
+dir = "agent"
+run = "go vet ./..."
+
+[tasks."agent:build"]
+description = "Build the agent for the host platform (version from agent/VERSION)"
+dir = "agent"
+run = "go build -trimpath -ldflags \"-s -w -X main.version=$(tr -d '[:space:]' < VERSION)\" -o endoriumfort-agent ."
+
+[tasks."gui:vet"]
+description = "GUI go vet (needs CGO; on Linux: libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev)"
+dir = "agent/gui"
+run = "go vet ./..."
+
+[tasks."gui:build"]
+description = "Build the GUI for the host platform (CGO + OpenGL, see gui:vet)"
+dir = "agent/gui"
+run = "go build -trimpath -ldflags \"-s -w\" -o endoriumfort-agent-gui ."
+
+[tasks.notices]
+description = "Regenerate THIRD-PARTY-NOTICES.md from the Go dependencies (go-licenses v2.0.1)"
+run = """
+GOBIN="$(mktemp -d)" && export GOBIN PATH="$GOBIN:$PATH"
+go install github.com/google/go-licenses/v2@v2.0.1
+scripts/gen-notices.sh
+"""
+
+[tasks.test]
+description = "All tests"
+depends = ["agent:test"]
+
+[tasks.ci]
+description = "What CI runs: vet + tests"
+depends = ["agent:vet", "agent:test"]

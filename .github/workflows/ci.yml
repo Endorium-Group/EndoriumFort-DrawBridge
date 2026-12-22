@@ -1,0 +1,239 @@
+name: CI
+
+# Agent tests and build, on GitHub-hosted runners. The Linux jobs run on PRs, main
+# and tags. The macOS, Windows and GUI jobs run only on `v*` tags, to spare
+# minutes. On PRs, the Linux job vets and cross-compiles the agent for Windows
+# and macOS.
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      agent: ${{ steps.changes.outputs.agent }}
+      gui: ${{ steps.changes.outputs.gui }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Changed areas
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "agent=true" >> "$GITHUB_OUTPUT"
+            echo "gui=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed="$(git diff --name-only "$BASE_SHA" HEAD)"
+          shared='^(mise\.(toml|lock)$|\.github/workflows/ci\.yml$)'
+          if echo "$changed" | grep -Ev '^agent/gui/' | grep -Eq "^agent/|$shared"; then
+            echo "agent=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "agent=false" >> "$GITHUB_OUTPUT"
+          fi
+          if echo "$changed" | grep -Eq "^agent/gui/|$shared"; then
+            echo "gui=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "gui=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Three jobs rather than a matrix, so each check keeps a stable name that can
+  # be marked as required ("Agent Build & Test (<os>)").
+  agent-ubuntu:
+    name: Agent Build & Test (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup toolchain
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: --locked
+
+      - name: Check formatting
+        working-directory: agent
+        run: |
+          unformatted="$(mise exec -- gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "gofmt needed on:" >&2
+            echo "$unformatted" >&2
+            exit 1
+          fi
+
+      - name: Vet and test
+        run: mise run ci
+
+      - name: Race tests
+        working-directory: agent
+        run: mise exec -- go test -race ./...
+
+      - name: Cross-compile
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          for target in linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64; do
+            GOOS="${target%/*}" GOARCH="${target#*/}" mise exec -- go build -o /dev/null .
+            echo "built $target"
+          done
+
+      # The Windows and macOS test jobs only run on tags: vet their build
+      # constraints here so a PR still catches platform-specific breakage.
+      - name: Vet for Windows and macOS
+        working-directory: agent
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          for target in windows/amd64 darwin/arm64; do
+            GOOS="${target%/*}" GOARCH="${target#*/}" mise exec -- go vet ./...
+            echo "vetted $target"
+          done
+
+  agent-macos:
+    name: Agent Build & Test (macos-latest)
+    needs: changes
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.agent == 'true' }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup toolchain
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: --locked
+
+      - name: Vet and test
+        run: mise run ci
+
+      - name: Build agent
+        working-directory: agent
+        run: mise exec -- go build ./...
+
+  agent-windows:
+    name: Agent Build & Test (windows-latest)
+    needs: changes
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.agent == 'true' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup toolchain
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: --locked
+
+      - name: Vet and test
+        run: mise run ci
+
+      - name: Build agent
+        working-directory: agent
+        run: mise exec -- go build ./...
+
+  # The GUI (Fyne) is its own Go module and needs CGO + OpenGL: built on the
+  # three platforms only when agent/gui or the toolchain changed.
+  gui-ubuntu:
+    name: GUI Build (ubuntu-latest)
+    needs: changes
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.gui == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: System libraries (OpenGL, X11, Wayland)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev
+
+      - name: Setup toolchain
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: --locked
+
+      - name: Check formatting
+        working-directory: agent/gui
+        run: |
+          unformatted="$(mise exec -- gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "gofmt needed on:" >&2
+            echo "$unformatted" >&2
+            exit 1
+          fi
+
+      - name: Vet
+        run: mise run gui:vet
+
+      - name: Build
+        run: mise run gui:build
+
+  gui-macos:
+    name: GUI Build (macos-latest)
+    needs: changes
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.gui == 'true' }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup toolchain
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: --locked
+
+      - name: Vet
+        run: mise run gui:vet
+
+      - name: Build
+        run: mise run gui:build
+
+  gui-windows:
+    name: GUI Build (windows-latest)
+    needs: changes
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.gui == 'true' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup toolchain
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+        with:
+          install_args: --locked
+
+      - name: Vet
+        env:
+          CGO_ENABLED: "1"
+        run: mise run gui:vet
+
+      - name: Build
+        env:
+          CGO_ENABLED: "1"
+        run: mise run gui:build

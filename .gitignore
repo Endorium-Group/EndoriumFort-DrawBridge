@@ -1,0 +1,26 @@
+# Build outputs (never commit binaries)
+agent/endoriumfort-agent
+agent/endoriumfort-agent.exe
+agent/endoriumfort-agent-*
+agent/agent
+agent/gui/endoriumfort-agent-gui
+agent/gui/endoriumfort-agent-gui.exe
+release/
+dist/
+
+# Toolchain caches
+.gocache/
+.mise/
+
+# Local env / secrets
+.env
+*.env
+keys/
+*.pfx
+*.p12
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

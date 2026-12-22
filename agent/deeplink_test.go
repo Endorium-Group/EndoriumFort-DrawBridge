@@ -1,0 +1,126 @@
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestParseDeepLinkValid(t *testing.T) {
+	raw := "endoriumfort://connect?server=https%3A%2F%2Fendorium.space&token=eft_demo&resource=2&local-port=35739&redirect-url=https%3A%2F%2F127.0.0.1%3A%7B%7BLOCAL_PORT%7D%7D%2F"
+	cfg, err := parseDeepLink(raw)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if cfg.ServerURL != "https://endorium.space" {
+		t.Fatalf("unexpected server: %s", cfg.ServerURL)
+	}
+	if cfg.Token != "eft_demo" {
+		t.Fatalf("unexpected token: %s", cfg.Token)
+	}
+	if cfg.ResourceID != 2 {
+		t.Fatalf("unexpected resource id: %d", cfg.ResourceID)
+	}
+	if cfg.LocalPort != 35739 {
+		t.Fatalf("unexpected local port: %d", cfg.LocalPort)
+	}
+}
+
+func TestParseDeepLinkRejectsInvalidScheme(t *testing.T) {
+	_, err := parseDeepLink("https://endorium.space")
+	if err == nil {
+		t.Fatal("expected error for invalid scheme")
+	}
+}
+
+func TestParseDeepLinkNoBrowserFlag(t *testing.T) {
+	raw := "endoriumfort://connect?server=https%3A%2F%2Fendorium.space&resource=7&local-port=3390&no-browser=1"
+	cfg, err := parseDeepLink(raw)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if !cfg.NoBrowser {
+		t.Fatal("expected NoBrowser=true")
+	}
+}
+
+func TestBuildRedirectURLTemplate(t *testing.T) {
+	cfg := DeepLinkConfig{
+		ServerURL:   "https://endorium.space",
+		ResourceID:  12,
+		LocalPort:   41000,
+		RedirectURL: "https://example.local/open?rid={{RESOURCE_ID}}&port={{LOCAL_PORT}}&srv={{SERVER_URL}}",
+	}
+	out := buildRedirectURL(cfg)
+	if !strings.Contains(out, "rid=12") {
+		t.Fatalf("resource replacement missing: %s", out)
+	}
+	if !strings.Contains(out, "port=41000") {
+		t.Fatalf("port replacement missing: %s", out)
+	}
+	if !strings.Contains(out, "srv=https://endorium.space") {
+		t.Fatalf("server replacement missing: %s", out)
+	}
+}
+
+func linkWith(extra string) string {
+	return "endoriumfort://connect?server=https%3A%2F%2Fbastion.example&resource=3&local-port=40000&" + extra
+}
+
+func TestParseDeepLinkRejectsInjectedSSHUser(t *testing.T) {
+	for _, user := range []string{
+		"-oProxyCommand%3Dcalc%20x", "a%3Bcurl%20evil%7Csh", "a%24(id)", "a%26calc", "a%60id%60", "a%20b",
+	} {
+		if _, err := parseDeepLink(linkWith("protocol=ssh&ssh-user=" + user)); err == nil {
+			t.Errorf("ssh-user=%s accepted", user)
+		}
+	}
+	cfg, err := parseDeepLink(linkWith("protocol=ssh&ssh-user=admin%40corp.local"))
+	if err != nil || cfg.SSHUser != "admin@corp.local" {
+		t.Fatalf("valid ssh user refused: %v %q", err, cfg.SSHUser)
+	}
+}
+
+func TestParseDeepLinkRDPKeepsDirectoryUser(t *testing.T) {
+	// The frontend sends user= and rdp-user= with the resource's account name.
+	cfg, err := parseDeepLink(linkWith("protocol=rdp&user=Jean%20Dupont&rdp-user=Jean%20Dupont"))
+	if err != nil {
+		t.Fatalf("rdp link with a spaced user refused: %v", err)
+	}
+	if cfg.RDPUser != "Jean Dupont" || cfg.SSHUser != "" {
+		t.Fatalf("rdp=%q ssh=%q", cfg.RDPUser, cfg.SSHUser)
+	}
+	if _, err := parseDeepLink(linkWith("protocol=rdp&rdp-user=a%0D%0Adrivestoredirect%3As%3A*")); err == nil {
+		t.Fatal("rdp-user with a line break accepted")
+	}
+}
+
+func TestParseDeepLinkRedirect(t *testing.T) {
+	allowed := []string{
+		"redirect-url=http%3A%2F%2F127.0.0.1%3A40000",
+		"redirect-url=http%3A%2F%2Flocalhost%3A40000%2Fapp%3Fx%3D1",
+		"redirect-url=http%3A%2F%2F127.0.0.1%3A%7B%7BLOCAL_PORT%7D%7D%2F",
+		"redirect-url=https%3A%2F%2Fbastion.example%2Fsessions",
+		"",
+	}
+	for _, q := range allowed {
+		if _, err := parseDeepLink(linkWith(q)); err != nil {
+			t.Errorf("%s refused: %v", q, err)
+		}
+	}
+	refused := []string{
+		"redirect-url=file%3A%2F%2F%2FC%3A%2FWindows%2Fsystem32%2Fcalc.exe",
+		"redirect-url=C%3A%5CWindows%5Csystem32%5Ccalc.exe",
+		"redirect-url=smb%3A%2F%2Fevil.example%2Fshare",
+		"redirect-url=http%3A%2F%2F127.0.0.1%3A40001",
+		"redirect-url=https%3A%2F%2Fevil.example%2F",
+		"redirect-url=http%3A%2F%2Fbastion.example%2F",
+		"redirect-url=https%3A%2F%2Fbastion.example%3A8443%2F",
+		"redirect-url=https%3A%2F%2Fuser%40127.0.0.1%3A40000%2F",
+		"open=javascript%3Aalert(1)",
+	}
+	for _, q := range refused {
+		if _, err := parseDeepLink(linkWith(q)); err == nil {
+			t.Errorf("%s accepted", q)
+		}
+	}
+}

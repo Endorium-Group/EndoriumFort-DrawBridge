@@ -1,0 +1,23 @@
+# Version updates monthly (each PR runs the CI). Security updates are not tied
+# to this schedule: Dependabot opens them as soon as an advisory lands. Minor
+# and patch bumps are grouped into one PR per ecosystem; majors stay apart.
+version: 2
+
+updates:
+  - package-ecosystem: 'github-actions'
+    directory: '/'
+    schedule:
+      interval: 'monthly'
+    groups:
+      github-actions:
+        update-types: ['minor', 'patch']
+
+  - package-ecosystem: 'gomod'
+    directories:
+      - '/agent'
+      - '/agent/gui'
+    schedule:
+      interval: 'monthly'
+    groups:
+      go-modules:
+        update-types: ['minor', 'patch']
