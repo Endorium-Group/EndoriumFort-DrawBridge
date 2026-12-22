@@ -7,6 +7,8 @@ and their release pipeline. The relay is a separate product and is not here.
 
 Changes since agent 1.2.3:
 
+- CI tests the agent and builds the GUI on Linux, macOS and Windows on pull
+  requests too, not only on tags (END-193).
 - **Security:** Go 1.27.5 (was 1.26.11; `go` directive 1.27.5 in `agent/` and
   `agent/gui/`) for the standard library advisories GO-2026-7037, -7038, -7039,
   -7049, -7051 and -7052.
