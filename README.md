@@ -54,6 +54,27 @@ publishes:
 - `.deb`/`.rpm`, plus an APT repository on the `gh-pages` branch (`/apt`);
 - `.pkg` (macOS, FreeRDP bundled) and `.msi` (Windows), notarized and signed when the secrets below are set.
 
+Each group of files has its own SHA-256 list: `checksums-sha256.txt` (binaries),
+`checksums-sha256-linux-packages.txt`, `checksums-sha256-<arch>.txt` (macOS) and
+`checksums-sha256-windows.txt`.
+
+### Verify a release
+
+The SHA-256 lists are signed with the cosign key of Endorium Group, whose public
+key is [`cosign.pub`](cosign.pub). With [cosign](https://github.com/sigstore/cosign) 3:
+
+```bash
+cosign verify-blob --key cosign.pub \
+  --bundle checksums-sha256.txt.sigstore.json \
+  --insecure-ignore-tlog=true checksums-sha256.txt
+sha256sum --check --ignore-missing checksums-sha256.txt
+```
+
+`--insecure-ignore-tlog=true` is expected: the signatures are not recorded in the
+public Sigstore log. The signature is added shortly after the release is published.
+
+### Build and signing
+
 Pull requests are checked by `ci.yml` on GitHub-hosted runners; the installers are built only on `v*` tags, by `release-agent.yml`.
 
 Repository secrets (Settings › Secrets and variables › Actions). Signing and

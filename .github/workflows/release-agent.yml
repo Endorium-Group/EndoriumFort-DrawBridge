@@ -120,8 +120,10 @@ jobs:
 
             ### Verify checksums
             ```bash
-            sha256sum -c checksums-sha256.txt
+            sha256sum --check --ignore-missing checksums-sha256.txt
             ```
+
+            To check the signature, see [Verify a release](https://github.com/Endorium-Group/EndoriumFort-DrawBridge#verify-a-release).
           files: |
             release/endoriumfort-agent-linux-amd64
             release/endoriumfort-agent-linux-arm64
@@ -179,7 +181,7 @@ jobs:
 
       - name: Generate Linux installer checksums
         working-directory: release/packages/linux
-        run: sha256sum *.deb *.rpm > checksums-sha256.txt
+        run: sha256sum *.deb *.rpm > checksums-sha256-linux-packages.txt
 
       - name: Upload Linux installers to release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
@@ -187,7 +189,7 @@ jobs:
           files: |
             release/packages/linux/*.deb
             release/packages/linux/*.rpm
-            release/packages/linux/checksums-sha256.txt
+            release/packages/linux/checksums-sha256-linux-packages.txt
 
       - name: Install APT repository tooling
         run: |
@@ -465,11 +467,11 @@ jobs:
           Get-ChildItem -Path $path -Filter *.msi | ForEach-Object {
             $hash = (Get-FileHash -Algorithm SHA256 -Path $_.FullName).Hash.ToLower()
             "$hash  $($_.Name)"
-          } | Set-Content -Path "$path/checksums-sha256.txt" -Encoding utf8
+          } | Set-Content -Path "$path/checksums-sha256-windows.txt" -Encoding utf8
 
       - name: Upload Windows installer to release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           files: |
             release/packages/windows/*.msi
-            release/packages/windows/checksums-sha256.txt
+            release/packages/windows/checksums-sha256-windows.txt
