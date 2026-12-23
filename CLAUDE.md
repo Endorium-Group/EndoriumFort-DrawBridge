@@ -63,8 +63,8 @@ job of `release-agent.yml` refuses a tag that does not match. Bump
 `agent/VERSION` in the PR that prepares a release. Tag runs never restore a
 cache (`cache: false`). Signing steps are skipped when their secrets are absent
 (see README). Runners: every job runs on GitHub-hosted runners; never add a
-self-hosted runner, since a pull request from a fork could run code on it. The macOS, Windows and GUI jobs and the
-installers run only on `v*` tags, to spare minutes.
+self-hosted runner, since a pull request from a fork could run code on it. `ci.yml` runs on Linux, macOS
+and Windows for every PR that touches the agent or the GUI; only the release jobs (`release-agent.yml`) wait for a `v*` tag.
 
 ## Working on this repo
 

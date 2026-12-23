@@ -1,9 +1,7 @@
 name: CI
 
-# Agent tests and build, on GitHub-hosted runners. The Linux jobs run on PRs, main
-# and tags. The macOS, Windows and GUI jobs run only on `v*` tags, to spare
-# minutes. On PRs, the Linux job vets and cross-compiles the agent for Windows
-# and macOS.
+# Agent tests and build, and GUI build, on Linux, macOS and Windows. On PRs, only
+# the jobs for the changed areas run; main and `v*` tags run them all.
 on:
   pull_request:
   push:
@@ -98,8 +96,7 @@ jobs:
             echo "built $target"
           done
 
-      # The Windows and macOS test jobs only run on tags: vet their build
-      # constraints here so a PR still catches platform-specific breakage.
+      # Early feedback; the macOS and Windows jobs below run the tests natively.
       - name: Vet for Windows and macOS
         working-directory: agent
         env:
@@ -113,7 +110,7 @@ jobs:
   agent-macos:
     name: Agent Build & Test (macos-latest)
     needs: changes
-    if: ${{ startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.agent == 'true' }}
+    if: ${{ needs.changes.outputs.agent == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -135,7 +132,7 @@ jobs:
   agent-windows:
     name: Agent Build & Test (windows-latest)
     needs: changes
-    if: ${{ startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.agent == 'true' }}
+    if: ${{ needs.changes.outputs.agent == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -159,7 +156,7 @@ jobs:
   gui-ubuntu:
     name: GUI Build (ubuntu-latest)
     needs: changes
-    if: ${{ startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.gui == 'true' }}
+    if: ${{ needs.changes.outputs.gui == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -195,7 +192,7 @@ jobs:
   gui-macos:
     name: GUI Build (macos-latest)
     needs: changes
-    if: ${{ startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.gui == 'true' }}
+    if: ${{ needs.changes.outputs.gui == 'true' }}
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -216,7 +213,7 @@ jobs:
   gui-windows:
     name: GUI Build (windows-latest)
     needs: changes
-    if: ${{ startsWith(github.ref, 'refs/tags/v') && needs.changes.outputs.gui == 'true' }}
+    if: ${{ needs.changes.outputs.gui == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
