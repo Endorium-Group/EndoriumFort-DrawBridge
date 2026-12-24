@@ -48,10 +48,9 @@ func TestTunnelShutdownDuringConnectionStages(t *testing.T) {
 			release := make(chan struct{})
 			var reachedOnce sync.Once
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				// This test drives the ticket -> handshake stages, so decline the
-				// credential exchange and let the agent use the bearer token.
-				// Answering it explicitly also keeps it out of the stage
-				// branches below, which assume only ticket and WebSocket calls.
+				// Decline the credential exchange so the agent uses the bearer
+				// token: the stage branches below assume only ticket and
+				// WebSocket calls.
 				if r.URL.Path == "/api/tunnel/credential" {
 					w.WriteHeader(http.StatusNotFound)
 					return

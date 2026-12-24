@@ -22,14 +22,12 @@ func interactiveMode() {
 
 	printBanner()
 
-	// Step 1: Server URL
 	serverURL := promptWithDefault(reader, "Adresse du serveur EndoriumFort", "http://localhost:8080")
 	serverURL = strings.TrimRight(serverURL, "/")
 	if err := enforceTransportSecurity(serverURL, insecureTLS, allowInsecureHTTP); err != nil {
 		log.Fatalf("  %v", err)
 	}
 
-	// Verify server is reachable
 	fmt.Printf("\n  Vérification du serveur... ")
 	ver, err := apiHealth(context.Background(), serverURL, insecureTLS)
 	if err != nil {
@@ -38,7 +36,6 @@ func interactiveMode() {
 	}
 	fmt.Printf("✓ (v%s)\n\n", ver)
 
-	// Step 2: Login
 	username := prompt(reader, "Nom d'utilisateur")
 	passwordBytes := promptPasswordBytes(reader, "Mot de passe")
 	password := string(passwordBytes)
@@ -56,7 +53,6 @@ func interactiveMode() {
 	fmt.Printf("✓\n")
 	fmt.Printf("  Connecté en tant que %s (rôle: %s)\n\n", username, role)
 
-	// Step 3: List resources
 	fmt.Printf("  Chargement des ressources... ")
 	resources, err := apiListResources(serverURL, token, insecureTLS)
 	if err != nil {
@@ -71,7 +67,6 @@ func interactiveMode() {
 		return
 	}
 
-	// Display resources
 	fmt.Println("  Ressources disponibles:")
 	fmt.Println()
 	fmt.Printf("    %-4s %-25s %-10s %-25s %s\n", "N°", "Nom", "Protocole", "Cible", "Port")
@@ -81,7 +76,6 @@ func interactiveMode() {
 	}
 	fmt.Println()
 
-	// Step 4: Choose resource
 	var selected Resource
 	if len(resources) == 1 {
 		selected = resources[0]
@@ -99,7 +93,6 @@ func interactiveMode() {
 		}
 	}
 
-	// Step 5: Choose local port
 	defaultPort := suggestLocalPort(selected.Port)
 	portStr := promptWithDefault(reader, "Port local", strconv.Itoa(defaultPort))
 	localPort, err := strconv.Atoi(portStr)
@@ -121,7 +114,6 @@ func interactiveMode() {
 		return
 	}
 
-	// Step 6: For SSH/RDP, ask which remote user to log in as.
 	sshUser := ""
 	if isSSHProtocol(selected.Protocol) {
 		sshUser = promptWithDefault(reader, "Utilisateur SSH", username)
@@ -131,7 +123,6 @@ func interactiveMode() {
 		rdpUser = promptWithDefault(reader, "Utilisateur RDP", username)
 	}
 
-	// Step 7: Start tunnel
 	fmt.Println()
 	binding := TunnelBinding{
 		Resource: Resource{
@@ -232,10 +223,9 @@ func promptWithDefault(reader *bufio.Reader, label, defaultVal string) string {
 
 func promptPasswordBytes(reader *bufio.Reader, label string) []byte {
 	fmt.Printf("  %s: ", label)
-	// Lire le mot de passe sans affichage (masqué)
 	if term.IsTerminal(int(syscall.Stdin)) {
 		pwBytes, err := term.ReadPassword(int(syscall.Stdin))
-		fmt.Println() // retour à la ligne après saisie
+		fmt.Println()
 		if err != nil {
 			log.Fatalf("Erreur de lecture du mot de passe: %v", err)
 		}

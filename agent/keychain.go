@@ -15,7 +15,6 @@ import (
 // so credentials stay scoped per server.
 const keychainService = "space.endorium.agent"
 
-// keychainKind returns the available native secret-store CLI, or "" if none.
 func keychainKind() string {
 	switch runtime.GOOS {
 	case "darwin":

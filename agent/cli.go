@@ -138,7 +138,6 @@ func cmdLogin(args []string) {
 		log.Fatalf("Échec de connexion: %v", err)
 	}
 
-	// Mask token in output (show only first 12 chars)
 	maskedToken := token
 	if len(token) > 12 {
 		maskedToken = token[:12] + "..."
@@ -152,7 +151,6 @@ func cmdLogin(args []string) {
 		fmt.Println("  Note sécurité: éviter --password en clair, préférez EF_PASSWORD ou saisie interactive.")
 	}
 
-	// Persist the token in the native keychain when available, else a protected file.
 	if location, err := saveTokenSecure(*server, token); err == nil {
 		fmt.Printf("  Token sauvegardé : %s\n", location)
 	} else {

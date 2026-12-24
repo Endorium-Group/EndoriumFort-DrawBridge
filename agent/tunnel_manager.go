@@ -101,10 +101,9 @@ func runTunnelListener(manager *TunnelManager, rt *tunnelRuntime, listener net.L
 	rt.stats.state.Store("healthy")
 	logEvent("info", "tunnel.listen.ready", map[string]interface{}{"resourceId": resource.ID, "resource": resource.Name, "localPort": localPort})
 	// Swap the bootstrap token for a scoped credential while the token is
-	// certainly still valid: deep-link tokens can expire within minutes, long
-	// before the tunnel is done serving connections. Done in the background so
-	// an optional feature never delays accepting connections; issueTicket also
-	// exchanges lazily, and both paths share a single-flight guard.
+	// certainly still valid: deep-link tokens can expire within minutes. In the
+	// background, so an optional feature never delays accepting connections;
+	// issueTicket also exchanges lazily.
 	go manager.ensureTunnelCredential(rt.ctx, resource.ID)
 	targetLabel := "résolue par le backend"
 	if strings.TrimSpace(resource.Target) != "" && resource.Port > 0 {
@@ -379,7 +378,6 @@ func startTunnels(serverURL, token string, bindings []TunnelBinding, insecureTLS
 	manager.StopAll()
 }
 
-// autoCloseAction is the decision produced by autoCloser.step for one tick.
 type autoCloseAction struct {
 	stop   bool   // end the tunnels (and let the process/terminal exit)
 	reason string // close reason, set when stop is true
@@ -438,7 +436,6 @@ func (a *autoCloser) doProbe() {
 	}
 }
 
-// step advances the state machine by one tick given the current tunnel stats.
 func (a *autoCloser) step(active, total int64, listenerAlive bool) autoCloseAction {
 	now := a.now()
 	if !a.started {

@@ -22,10 +22,10 @@ type tunnelTicket struct {
 	ExpiresAt         string `json:"expiresAt"`
 }
 
-// tunnelCredential is a long-lived, resource-scoped credential the agent swaps
-// its short-lived bootstrap token for. Deep-link tokens expire in minutes while
-// a tunnel needs a fresh ticket per TCP connection, so without this the tunnel
-// would stop accepting connections as soon as the bootstrap token died.
+// tunnelCredentialResult is a long-lived, resource-scoped credential the agent
+// swaps its short-lived bootstrap token for. Deep-link tokens expire in minutes
+// while a tunnel needs a fresh ticket per TCP connection, so without this the
+// tunnel would stop accepting connections as soon as the bootstrap token died.
 type tunnelCredentialResult struct {
 	Credential string `json:"credential"`
 	ResourceID int    `json:"resourceId"`

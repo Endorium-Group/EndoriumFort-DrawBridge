@@ -42,7 +42,6 @@ func main() {
 	if err != nil {
 		w.SetContent(widget.NewLabel("Impossible de lancer l'agent EndoriumFort :\n" + err.Error()))
 	} else {
-		// Keep the pseudo-terminal sized to the widget.
 		configCh := make(chan terminal.Config, 4)
 		term.AddListener(configCh)
 		go func() {
@@ -53,7 +52,6 @@ func main() {
 			}
 		}()
 
-		// When the CLI exits (Ctrl+C, end of session), close the app window.
 		go func() {
 			_ = term.RunWithConnection(proc.in, proc.out)
 			fyne.Do(a.Quit)
