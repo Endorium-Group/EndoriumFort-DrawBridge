@@ -35,3 +35,6 @@ Changes since agent 1.2.3:
   - The tunnel WebSocket honours `HTTP(S)_PROXY`, keeps the server's path
     prefix, and caps messages at 32 MiB.
   - `docs/agent.md`: the multi-user limit of loopback tunnels.
+- The interactive mode opens the SSH terminal or the RDP client for a resource of
+  protocol `agent` that carries `ssh` or `rdp`. The guide lists the resources that
+  open with the agent (END-280).

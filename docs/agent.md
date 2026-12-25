@@ -12,7 +12,13 @@ title: Agent tunnel
 
 ## Agent Tunnel
 
-For transparent TCP access through the bastion (HTTP, SSH, RDP, VNC, and other TCP protocols):
+For transparent TCP access through the bastion. The agent reaches the resources that open with it:
+
+- protocol `agent`, which carries SSH, RDP, VNC, HTTP(S) or another TCP protocol;
+- protocol `postgres`;
+- protocol `rdp`, unless its profile opens it in the browser.
+
+The other resources open in the console, and the bastion refuses them to the agent.
 
 ```bash
 # Authenticate
@@ -56,10 +62,10 @@ For transparent TCP access through the bastion (HTTP, SSH, RDP, VNC, and other T
 Quick protocol tests with the same tunnel primitive:
 
 ```bash
-# SSH over agent tunnel (local 2222 -> remote 22)
+# SSH over agent tunnel (local 2222 -> remote 22): a resource of protocol agent that carries ssh
 ./agent/endoriumfort-agent connect \
   --server http://bastion:8080 --token <your-token> \
-  --resource <ssh-resource-id> --local-port 2222
+  --resource <agent-resource-id> --local-port 2222
 ssh user@127.0.0.1 -p 2222
 
 # RDP over agent tunnel (local 3390 -> remote 3389)
@@ -83,7 +89,6 @@ Security note (agent tunnel hardening):
 - Ticket issuance also includes a server HMAC attestation (`serverAttestation`) that must be echoed in `X-EndoriumFort-Tunnel-Attestation`.
 - Backend rotates real in-memory signing secrets and verifies the attestation against current/previous secret windows.
 - Backend enforces signature freshness window (`max skew`) to block delayed/replayed handshake frames.
-- Backend now caches handshake nonces per ticket for a short TTL to reject duplicate nonce reuse attempts.
 - Backend accepts only active key IDs (current plus short grace window) to support safe key rotation without breaking active clients.
 - Tunnel ticket issuance is rate-limited per user to reduce abuse/bruteforce pressure.
 - Agent transport policy is strict by default: HTTPS/WSS required. CLI and interactive commands retain explicit lab overrides; browser deep-links always require HTTPS with certificate validation.

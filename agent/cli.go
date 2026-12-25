@@ -56,8 +56,9 @@ Exemples CLI:
 	endoriumfort-agent open-link "endoriumfort://connect?server=https%3A%2F%2Fbastion&resource=3&protocol=ssh&ssh-user=root"
 
 Sessions SSH:
-	Pour une ressource SSH (protocole ssh), l'agent ouvre automatiquement un
-	terminal natif (Windows/macOS/Linux) branché sur le tunnel local.
+	Pour une ressource de protocole agent qui transporte ssh, l'agent ouvre
+	automatiquement un terminal natif (Windows/macOS/Linux) branché sur le
+	tunnel local. Une ressource de protocole ssh s'ouvre dans la console.
 	Deep-link: ajouter &protocol=ssh et éventuellement &ssh-user=<login>.
 
 Options TLS:
