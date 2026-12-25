@@ -38,3 +38,5 @@ Changes since agent 1.2.3:
 - The interactive mode opens the SSH terminal or the RDP client for a resource of
   protocol `agent` that carries `ssh` or `rdp`. The guide lists the resources that
   open with the agent (END-280).
+- A connection that the bastion refuses (403) is not tried again, and the log gives
+  the bastion's reason, also when it refuses the WebSocket (END-280).

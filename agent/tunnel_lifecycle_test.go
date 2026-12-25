@@ -1,12 +1,15 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -162,6 +165,86 @@ func TestTunnelShutdownDuringConnectionStages(t *testing.T) {
 			}
 			manager.StopAll()
 		})
+	}
+}
+
+func dialTestTunnel(t *testing.T, manager *TunnelManager) (net.Conn, *tunnelRuntime) {
+	t.Helper()
+	binding, rt := startTestTunnel(t, manager)
+	client, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", binding.LocalPort))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { client.Close() })
+	client.SetDeadline(time.Now().Add(3 * time.Second))
+	return client, rt
+}
+
+func TestRefusedConnectionIsNotTriedAgain(t *testing.T) {
+	const reason = "This resource opens in the console, not with the agent"
+	for _, stage := range []string{"ticket", "handshake"} {
+		t.Run(stage, func(t *testing.T) {
+			var tickets atomic.Int64
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/tunnel/ticket" {
+					tickets.Add(1)
+					if stage == "handshake" {
+						fmt.Fprint(w, testTicketBody)
+						return
+					}
+				}
+				http.Error(w, reason, http.StatusForbidden)
+			}))
+			defer server.Close()
+			manager := newTunnelManager(server.URL, "fake-token", false)
+			defer manager.StopAll()
+			client, rt := dialTestTunnel(t, manager)
+			if _, err := client.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+				t.Fatalf("connection not closed: %v", err)
+			}
+			if got := tickets.Load(); got != 1 {
+				t.Errorf("%d tickets asked for one connection, want 1", got)
+			}
+			if got, _ := rt.stats.lastError.Load().(string); !strings.Contains(got, reason) {
+				t.Errorf("last error %q does not say why", got)
+			}
+		})
+	}
+}
+
+// A bastion that restarted knows no credential any more, and refuses a ticket
+// asked without a session: the connection must survive that 403.
+func TestLostCredentialIsReplaced(t *testing.T) {
+	var exchanges atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/tunnel/credential":
+			fmt.Fprintf(w, `{"credential":"eftc_%d"}`, exchanges.Add(1))
+		case "/api/tunnel/ticket":
+			switch r.Header.Get(headerTunnelCredential) {
+			case "eftc_1":
+				w.WriteHeader(http.StatusUnauthorized)
+			case "":
+				w.WriteHeader(http.StatusForbidden)
+			default:
+				fmt.Fprint(w, testTicketBody)
+			}
+		default:
+			ws, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer ws.Close()
+			_ = ws.WriteMessage(websocket.BinaryMessage, []byte("open"))
+		}
+	}))
+	defer server.Close()
+	manager := newTunnelManager(server.URL, "fake-token", false)
+	defer manager.StopAll()
+	client, _ := dialTestTunnel(t, manager)
+	greeting := make([]byte, 4)
+	if _, err := io.ReadFull(client, greeting); err != nil || string(greeting) != "open" {
+		t.Fatalf("connection: %q, %v", greeting, err)
 	}
 }
 
