@@ -1,0 +1,39 @@
+name: MSI trial
+on:
+  push:
+    branches: [claude/project-thread-bme6vk]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: dotnet tool install --global wix --version 5.0.2
+      - name: Build two versions
+        run: |
+          foreach ($v in '1.2.3', '1.2.4') { .\agent\packaging\windows\build.ps1 -Version $v -OutputDir "release\$v" }
+          Get-ChildItem -Recurse release | Format-Table FullName, Length -AutoSize | Out-String -Width 200
+      - name: Upgrade, go back, remove
+        run: |
+          $dir = "$env:ProgramFiles\EndoriumFort Agent"
+          function State($what) {
+            "== $what"
+            Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -like 'EndoriumFort*' | ForEach-Object { "entry: $($_.DisplayName) $($_.DisplayVersion)" }
+            if (Test-Path $dir) { Get-ChildItem $dir | ForEach-Object { "file: $($_.Name) $($_.Length) $($_.VersionInfo.FileVersion)" } } else { 'no folder' }
+            if (Test-Path "$dir\endoriumfort-agent.exe") { "runs: " + (& "$dir\endoriumfort-agent.exe" --version 2>$null) }
+          }
+          function Run($verb, $v) {
+            $msi = (Get-Item "release\$v\*.msi").FullName
+            $p = Start-Process msiexec -ArgumentList $verb, "`"$msi`"", '/qn', '/l*v', "$v.log" -Wait -PassThru
+            State "msiexec $verb $v -> $($p.ExitCode)"
+          }
+          Run '/i' '1.2.3'
+          Run '/i' '1.2.4'
+          Select-String -Path 1.2.4.log -Pattern 'Overwrite|RemoveExistingProducts|FindRelatedProducts: Found|WIX_UPGRADE' | ForEach-Object Line | Select-Object -Unique
+          Run '/i' '1.2.3'
+          Run '/x' '1.2.4'
+          exit 0
