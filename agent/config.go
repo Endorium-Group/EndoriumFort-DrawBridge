@@ -34,7 +34,6 @@ type Config struct {
 	ServerTLSPin           string   `json:"server_tls_pin"`
 }
 
-// rdpCertPolicies is the set of accepted values for rdp.cert-policy.
 var rdpCertPolicies = []string{"ignore", "tofu", "strict"}
 
 func defaultConfig() Config {
@@ -204,7 +203,6 @@ func saveConfig(cfg Config) error {
 	return os.Rename(tmpName, path)
 }
 
-// settingKey maps a user-facing dotted key to a config field.
 type settingKey struct {
 	name string
 	desc string

@@ -1,19 +1,14 @@
 package main
 
-// Native drive mount of a "fileshare" resource (Enterprise WebDAV).
+// Native drive mount of a "fileshare" resource (Enterprise WebDAV). Native
+// WebDAV clients (Windows WebClient, macOS, GVfs) cannot send a bearer token,
+// so a loopback proxy adds it. When the bastion session ends (terminated by an
+// admin, past its maximum duration) renewing the token fails and the drive is
+// unmounted.
 //
-// The agent opens a session on the bastion like the web console does, asks
-// the bastion for a WebDAV ticket (EE route /api/fileshare-dav/...), trades it
-// at the file share service for a short bearer token, and serves the drive on
-// a loopback port: native WebDAV clients (Windows WebClient, macOS, GVfs)
-// cannot send a bearer token, so the local proxy adds it. The token is renewed
-// before it expires; when the bastion session ends (terminated by an admin,
-// past its maximum duration) renewal fails and the drive is unmounted.
-//
-// The local proxy only answers requests aimed at its own loopback address
-// (Host check, against DNS rebinding), never from a web page (any Origin
-// header is refused), and only for the drive's WebDAV path. No file server
-// credential ever reaches this machine: the service holds them.
+// The local proxy only answers requests aimed at its own loopback address (Host
+// check, against DNS rebinding), never from a web page (any Origin header is
+// refused), and only for the drive's WebDAV path.
 
 import (
 	"bytes"
@@ -93,7 +88,6 @@ func (c *driveClient) open(ctx context.Context) error {
 	return c.renew(ctx)
 }
 
-// renew gets a fresh WebDAV token, replacing the current one.
 func (c *driveClient) renew(ctx context.Context) error {
 	var ticket davTicketResponse
 	endpoint := fmt.Sprintf("%s/api/fileshare-dav/sessions/%d/ticket", c.server, c.sessionID)
@@ -253,7 +247,6 @@ func (c *driveClient) proxy(listenAddr string) (http.Handler, error) {
 	}), nil
 }
 
-// localURL is the drive's address on this machine.
 func (c *driveClient) localURL(listenAddr string) string {
 	c.mu.RLock()
 	defer c.mu.RUnlock()

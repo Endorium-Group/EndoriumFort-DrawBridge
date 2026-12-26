@@ -1,16 +1,12 @@
 package main
 
-// Published RDP applications (RemoteApp) and per-resource redirections.
+// Published RDP applications (RemoteApp) and per-resource redirections
+// (Enterprise). Redirections are all off unless the resource's profile says
+// otherwise. A resource never given a profile, an older bastion or one without
+// the license answer 404/403: the agent then keeps its local settings.
 //
-// Before it opens the RDP client on a tunnel, the agent asks the bastion for
-// the resource's profile (GET /api/tunnel/rdp-profile/<id>, Enterprise): the
-// application to open instead of the desktop, and which device redirections
-// (clipboard, printers, drives) to ask for — all off unless the resource says
-// otherwise. A resource never given a profile, an older bastion or one
-// without the license answer 404/403: the agent then keeps its local settings.
-//
-// The client is only asked for these redirections: the RDP server's own
-// policy (GPO, RemoteApp allow-list) remains what enforces them.
+// The client is only asked for these redirections: the RDP server's own policy
+// (GPO, RemoteApp allow-list) remains what enforces them.
 
 import (
 	"context"

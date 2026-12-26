@@ -69,24 +69,19 @@ func TestCheckPins(t *testing.T) {
 	pin := spkiPin(cert)
 	certs := []*x509.Certificate{cert}
 
-	// No pins configured: always allowed.
 	if err := checkPins(nil, certs); err != nil {
 		t.Errorf("no pins should pass: %v", err)
 	}
-	// Matching pin passes.
 	if err := checkPins([]string{pin}, certs); err != nil {
 		t.Errorf("matching pin should pass: %v", err)
 	}
-	// Matching among several passes.
 	other := base64.StdEncoding.EncodeToString(make([]byte, 32))
 	if err := checkPins([]string{other, pin}, certs); err != nil {
 		t.Errorf("matching among several should pass: %v", err)
 	}
-	// Wrong pin fails.
 	if err := checkPins([]string{other}, certs); err == nil {
 		t.Error("wrong pin should fail")
 	}
-	// Pin set but no cert fails.
 	if err := checkPins([]string{pin}, nil); err == nil {
 		t.Error("no cert with pin set should fail")
 	}

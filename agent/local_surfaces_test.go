@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-// Local surfaces of the agent (END-180).
-
 func TestWriteRDPFileUserCannotAddLines(t *testing.T) {
 	path, err := writeRDPFile(3389, "alice\r\ndrivestoredirect:s:*\r\nalternate shell:s:cmd.exe", Config{}, nil)
 	if err != nil {

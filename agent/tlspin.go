@@ -26,7 +26,6 @@ var (
 	tlsPinsCache []string
 )
 
-// parsePins splits a comma-separated pin list into trimmed, non-empty entries.
 func parsePins(s string) []string {
 	var out []string
 	for _, p := range strings.Split(s, ",") {
@@ -46,7 +45,6 @@ func serverTLSPins() []string {
 	return tlsPinsCache
 }
 
-// spkiPin computes the base64 SHA-256 of a certificate's SPKI.
 func spkiPin(cert *x509.Certificate) string {
 	sum := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
 	return base64.StdEncoding.EncodeToString(sum[:])

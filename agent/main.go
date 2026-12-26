@@ -22,7 +22,6 @@ func main() {
 		return
 	}
 
-	// No args or "start" → interactive mode
 	if len(os.Args) < 2 || os.Args[1] == "start" {
 		interactiveMode()
 		return

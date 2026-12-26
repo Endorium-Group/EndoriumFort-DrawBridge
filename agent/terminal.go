@@ -12,7 +12,6 @@ import (
 	"time"
 )
 
-// isSSHProtocol reports whether a resource protocol denotes SSH.
 func isSSHProtocol(proto string) bool {
 	return strings.EqualFold(strings.TrimSpace(proto), "ssh")
 }
@@ -32,13 +31,11 @@ func sshHostKeyAlias(serverURL string, resourceID int) string {
 	return fmt.Sprintf("endoriumfort-%s-r%d", host, resourceID)
 }
 
-// sshCommandArgs builds the argv for the ssh client pointed at the local tunnel.
-// The tunnel always listens on the loopback interface, so the client connects to
-// 127.0.0.1 on the negotiated local port. A non-empty alias pins host-key
-// verification to a stable name (HostKeyAlias) instead of the ephemeral
-// [127.0.0.1]:port, avoiding repeated prompts and known_hosts churn while
-// keeping key-change detection (accept-new). The user must pass
-// validSSHLogin; openSSHTerminal checks it.
+// sshCommandArgs builds the argv for the ssh client pointed at the local
+// tunnel. A non-empty alias pins host-key verification to a stable name
+// (HostKeyAlias) instead of the ephemeral [127.0.0.1]:port, avoiding repeated
+// prompts and known_hosts churn while keeping key-change detection
+// (accept-new). The user must pass validSSHLogin; openSSHTerminal checks it.
 func sshCommandArgs(localPort int, user, alias string) []string {
 	args := []string{"ssh"}
 	if a := strings.TrimSpace(alias); a != "" {
@@ -112,7 +109,6 @@ func openSSHTerminalWindows(args []string) error {
 	return newConsoleCommand(sshPath, args[1:]...).Start()
 }
 
-// isRDPProtocol reports whether a resource protocol denotes RDP.
 func isRDPProtocol(proto string) bool {
 	return strings.EqualFold(strings.TrimSpace(proto), "rdp")
 }
@@ -179,12 +175,9 @@ func writeRDPFile(localPort int, user string, cfg Config, profile *rdpProfile) (
 	return f.Name(), nil
 }
 
-// openRDPClient launches the native RDP client against the local tunnel. The
-// tunnel forwards raw TCP, so no RDP protocol handling happens in the agent.
-// Windows uses the built-in mstsc; macOS and Linux use FreeRDP (Apache-2.0,
-// open source and commercially unencumbered), the same client on both.
-// profile (may be nil) is the resource's published application and
-// redirections (rdp_profile.go).
+// openRDPClient launches the native RDP client against the local tunnel: the
+// built-in mstsc on Windows, FreeRDP (Apache-2.0, commercially unencumbered) on
+// macOS and Linux. profile may be nil.
 func openRDPClient(localPort int, user string, profile *rdpProfile) error {
 	if !validRDPLogin(user) {
 		return fmt.Errorf("utilisateur RDP refusé : %q", user)

@@ -233,7 +233,6 @@ func openInDefaultBrowser(targetURL string) error {
 	return cmd.Start()
 }
 
-// isAffirmative reports whether a prompt answer means yes.
 func isAffirmative(s string) bool {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "o", "oui", "y", "yes":
@@ -336,7 +335,6 @@ func isKnownServer(server string, settings Config) bool {
 	return hasStoredCredential(norm)
 }
 
-// rememberTrustedServer adds server to deeplink.trusted-servers.
 func rememberTrustedServer(server string) {
 	norm, err := normalizeServerURL(server)
 	if err != nil {
