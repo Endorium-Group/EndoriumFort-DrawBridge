@@ -14,7 +14,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: release
+  group: release-trial-${{ github.run_id }}
   cancel-in-progress: false
   queue: max
 
@@ -158,6 +158,33 @@ jobs:
           sha256sum -- "${files[@]}" | sed 's/ \*/  /' > checksums-sha256-windows.txt
           awk '{ print "release-list", FILENAME, $0 }' checksums-sha256-windows.txt
 
+      - name: Trial, install the MSI, run it, remove it
+        run: |
+          Get-ChildItem release | Format-Table Name, Length
+          $msi = (Get-ChildItem release\*.msi).FullName
+          $db = (New-Object -ComObject WindowsInstaller.Installer).OpenDatabase($msi, 0)
+          foreach ($query in "SELECT ``Property``,``Value`` FROM ``Property``", "SELECT ``Dialog_``,``Control``,``Text`` FROM ``Control`` WHERE ``Type``='ScrollableText'", "SELECT ``Key``,``Name``,``Value`` FROM ``Registry``") {
+            "== $query"
+            $view = $db.OpenView($query); $view.Execute()
+            while ($record = $view.Fetch()) {
+              (1..$record.FieldCount | ForEach-Object { $t = $record.StringData($_); $t.Substring(0, [Math]::Min(400, $t.Length)) }) -join " | "
+            }
+            $view.Close()
+          }
+          $p = Start-Process msiexec -ArgumentList "/i", "`"$msi`"", "/qn", "/l*v", "install.log" -Wait -PassThru
+          "install: $($p.ExitCode)"
+          if ($p.ExitCode) { Get-Content install.log -Tail 60; exit 1 }
+          Get-ChildItem "C:\Program Files\EndoriumFort Agent" | Format-Table Name, Length
+          & "C:\Program Files\EndoriumFort Agent\endoriumfort-agent.exe" --version
+          [Environment]::GetEnvironmentVariable("PATH", "Machine").Split(";") | Select-String Endorium
+          Get-ItemProperty "HKLM:\Software\Classes\endoriumfort" | Format-List
+          Get-ItemProperty "HKLM:\Software\Classes\endoriumfort\shell\open\command" | Format-List
+          Get-ChildItem "C:\ProgramData\Microsoft\Windows\Start Menu\Programs\EndoriumFort Agent" | Format-Table Name
+          Get-AuthenticodeSignature $msi | Format-List Status, StatusMessage
+          $p = Start-Process msiexec -ArgumentList "/x", "`"$msi`"", "/qn" -Wait -PassThru
+          "remove: $($p.ExitCode)"
+          Test-Path "C:\Program Files\EndoriumFort Agent", "HKLM:\Software\Classes\endoriumfort"
+
       - name: Keep the installer for the job that publishes
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -216,6 +243,17 @@ jobs:
           shasum -a 256 -- * > "checksums-sha256-$ARCH.txt"
           awk '{ print "release-list", FILENAME, $0 }' "checksums-sha256-$ARCH.txt"
 
+      - name: Trial, install the package and run it
+        run: |
+          ls -la release
+          pkgutil --check-signature release/*.pkg || true
+          sudo installer -pkg release/*.pkg -target /
+          ls -la /usr/local/bin/endoriumfort-agent /etc/paths.d/endoriumfort-agent /Applications/EndoriumFortAgent.app/Contents/*
+          /usr/local/bin/endoriumfort-agent --version
+          freerdp="$(find /Applications/EndoriumFortAgent.app/Contents/Resources/freerdp -maxdepth 1 -type f)"
+          "$freerdp" --version || true
+          otool -L "$freerdp" | head -20
+
       - name: Keep the installer for the job that publishes
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -228,7 +266,6 @@ jobs:
     needs: linux
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: release # holds the only signing key
     permissions:
       actions: read # the files of the linux job
     outputs:
@@ -274,16 +311,28 @@ jobs:
     name: Publish
     needs: [linux, windows, macos, apt]
     # A skipped macos job must not skip this one.
-    if: ${{ github.ref_type == 'tag' && !failure() && !cancelled() }}
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       actions: read # the files of the other jobs
-      contents: write # the release and the gh-pages branch
+      contents: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - name: Trial, show what would be published
+        run: |
+          mkdir "$RUNNER_TEMP/bin"
+          cat > "$RUNNER_TEMP/bin/gh" <<'SH'
+          #!/bin/bash
+          [ "$1" = release ] || exec /usr/bin/gh "$@"
+          printf '[%s]\n' "$@"
+          SH
+          chmod +x "$RUNNER_TEMP/bin/gh"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          command -v gh; gh --version
+
       - name: Download the signed APT repository
         if: ${{ needs.apt.outputs.signed }}
         run: gh run download "$GITHUB_RUN_ID" --name apt-signed --dir apt
@@ -339,3 +388,5 @@ jobs:
           gh run download "$GITHUB_RUN_ID" --pattern linux --pattern windows --pattern 'macos-*' --dir release
           gh release create "$GITHUB_REF_NAME" release/*/* --verify-tag \
             --title "EndoriumFort DrawBridge $GITHUB_REF_NAME" --notes "$NOTES" --generate-notes
+          find release -type f | sort
+          cat release/*/checksums-*.txt | sort -k2
