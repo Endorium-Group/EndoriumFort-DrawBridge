@@ -139,6 +139,8 @@ try {
   if (Test-Path $logoIco) {
     Copy-Item $logoIco (Join-Path $work "logo-icon.ico") -Force
   }
+  Copy-Item (Join-Path $root "LICENSE") (Join-Path $work "LICENSE.txt") -Force
+  Copy-Item (Join-Path $root "THIRD-PARTY-NOTICES.md") (Join-Path $work "THIRD-PARTY-NOTICES.txt") -Force
 
   # The Start Menu shortcut launches the CLI (interactive mode); the endoriumfort://
   # handler runs it with open-link. Both open a console window with the agent output.
@@ -165,12 +167,23 @@ try {
     Convert-ImageToBmp -SourcePath $BannerPath -DestinationPath $bannerBmp -Width 493 -Height 58
     Convert-ImageToBmp -SourcePath $BannerPath -DestinationPath $dialogBmp -Width 493 -Height 312
 
+    # Without WixUILicenseRtf, WixUI asks to accept a placeholder text. The lines of a
+    # paragraph are joined, since its box is narrower than the file.
+    $licenseRtf = Join-Path $work "license.rtf"
+    $license = [System.IO.File]::ReadAllText((Join-Path $work "LICENSE.txt")) -replace '\r', '' `
+      -replace '(?m)(?<!\n|^\d+\. .*)\n *(?=[^\s"\d])', ' ' `
+      -replace '[\\{}]', '\$0' `
+      -replace '\n *', "\par`n"
+    $license = [regex]::Replace($license, '[^\x00-\x7F]', { "\u$([int][char]$args[0].Value)?" })
+    Set-Content -Path $licenseRtf -Value "{\rtf1\ansi{\fonttbl{\f0 Segoe UI;}}\f0\fs16 $license}" -Encoding Ascii
+
     & wix extension add --global "WixToolset.UI.wixext/$wixVersion"
     if ($LASTEXITCODE -ne 0) {
       throw "WixToolset.UI.wixext $wixVersion could not be added"
     }
     $uiBlock = @"
     <ui:WixUI Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="$licenseRtf" />
     <WixVariable Id="WixUIBannerBmp" Value="$($bannerBmp.Replace('\\','\\\\'))" />
     <WixVariable Id="WixUIDialogBmp" Value="$($dialogBmp.Replace('\\','\\\\'))" />
 "@
@@ -202,6 +215,8 @@ ${uiBlock}
       <ComponentRef Id="AgentExe" />
       <ComponentRef Id="BrandLogoIcon" />
       <ComponentRef Id="BrandLogoFull" />
+      <ComponentRef Id="License" />
+      <ComponentRef Id="ThirdPartyNotices" />
       <ComponentRef Id="ProtocolRegistry" />
       <ComponentRef Id="StartMenuShortcut" />
     </Feature>
@@ -223,6 +238,14 @@ ${shortcutIconBlock}
 
     <Component Id="BrandLogoFull" Directory="INSTALLFOLDER" Guid="*">
       <File Id="LogoFullPng" Source="$($work.Replace('\\','\\\\'))\\logo-full-blue.png" />
+    </Component>
+
+    <Component Id="License" Directory="INSTALLFOLDER" Guid="*">
+      <File Id="LicenseTxt" Source="$work\LICENSE.txt" />
+    </Component>
+
+    <Component Id="ThirdPartyNotices" Directory="INSTALLFOLDER" Guid="*">
+      <File Id="ThirdPartyNoticesTxt" Source="$work\THIRD-PARTY-NOTICES.txt" />
     </Component>
 
     <Component Id="ProtocolRegistry" Directory="INSTALLFOLDER" Guid="*">
