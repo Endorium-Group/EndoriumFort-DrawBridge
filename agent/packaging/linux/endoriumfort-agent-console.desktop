@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=EndoriumFort Agent
+Comment=Open the EndoriumFort Agent interactive console
+Exec=/usr/local/bin/endoriumfort-agent
+Icon=endoriumfort-agent
+Terminal=true
+Categories=Network;

@@ -255,7 +255,7 @@ no arguments, and `open-link` (tunnel with visible logs) on a deep link. macOS o
 Terminal.app, Windows opens a console window, and Linux uses the desktop environment's
 terminal (`Terminal=true`).
 
-Linux local build (compiles amd64 + arm64, then packages; requires `go`, `fpm`, `rpm`):
+Linux local build (compiles amd64 + arm64, then packages; requires `go` and `nfpm`, both installed by `mise install`):
 
 ```bash
 VERSION=1.1.0 bash agent/packaging/linux/build.sh
@@ -295,7 +295,7 @@ For Intel, use `ARCH=amd64` with `endoriumfort-agent-darwin-amd64`.
 Both packages contain a native Go agent and a Swift launcher compiled for the selected
 architecture, targeting macOS 12 or later. The packaging script checks the executable
 architectures and rejects mismatched payloads. If `ARCH` is omitted, it detects the
-architecture from the agent binary. CI also checks both executables inside each `.pkg`.
+architecture from the agent binary.
 
 `agent/packaging/build-installers.sh` is a convenience dispatcher: it detects the
 host OS and runs the matching per-folder entry point (`linux/build.sh` on Linux,
@@ -313,10 +313,10 @@ Linux always builds both), `BINARY=/path/to/agent` packages an existing executab
 without compiling (macOS), and packages are written under `release/` (or `RELEASE_DIR`).
 `OUT_DIR` is passed through to the underlying packaging script.
 
-Windows local build (compiles from source, then packages; requires `go` and WiX CLI):
+Windows local build (compiles from source, then packages; requires `go` and WiX 5.0.2):
 
 ```powershell
-dotnet tool install --global wix
+dotnet tool install --global wix --version 5.0.2
 .\agent\packaging\windows\build.ps1              # amd64 by default
 .\agent\packaging\windows\build.ps1 -Arch arm64  # Windows on ARM
 .\agent\packaging\windows\build.ps1 -SkipMsi     # compile the .exe only
@@ -330,17 +330,19 @@ Package-only (requires a prebuilt Windows binary):
 .\agent\packaging\windows\build-msi.ps1 -Version 1.1.0 -Arch arm64 -BinaryPath .\release\endoriumfort-agent-windows-arm64.exe
 ```
 
-Automated release packaging is handled by GitHub Actions workflow:
+Automated release packaging is handled by the GitHub Actions workflow
+`.github/workflows/release-agent.yml`, on a `v*` tag:
 
-- `.github/workflows/release-agent.yml` (triggered on tag `v*`)
-- uploads `.deb`, `.rpm`, `.pkg`, and `.msi` to the GitHub release
-- publishes an APT repository to GitHub Pages under `/apt`
-- supports optional signing when secrets are configured:
-  - macOS notarization: `APPLE_NOTARY_APPLE_ID`, `APPLE_NOTARY_TEAM_ID`, `APPLE_NOTARY_PASSWORD`
-  - Windows Authenticode: `WINDOWS_SIGN_PFX_BASE64`, `WINDOWS_SIGN_PFX_PASSWORD`
-  - APT repository signing: `APT_GPG_PRIVATE_KEY_BASE64`, `APT_GPG_PASSPHRASE` (optional), `APT_GPG_KEY_ID` (optional)
+- the `.deb`, `.rpm` and `.msi` are published on the GitHub release, with the binaries;
+  the `.pkg` for Apple silicon too when the repository variable `RELEASE_MACOS` is `true`;
+- a signed APT repository is published to GitHub Pages under `/apt`, once its key is
+  configured (see [Build and signing](../README.md#build-and-signing)).
 
-Install from APT repository:
+The `.msi` and the `.pkg` carry no Microsoft or Apple signature yet: Windows and macOS
+warn before they open them. Check the download first with
+[Verify a release](../README.md#verify-a-release).
+
+Install from the APT repository (amd64 only; on arm64, install the `.deb` of the release):
 
 ```bash
 REPO_OWNER="endorium-group"
@@ -357,21 +359,7 @@ sudo apt update
 sudo apt install endoriumfort-agent
 ```
 
-If your environment gets `curl: (52) Empty reply from server` when fetching `public.key` (typically due custom-domain redirection issues on GitHub Pages), use this temporary fallback:
-
-```bash
-echo "deb [trusted=yes] https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/gh-pages/apt stable main" | \
-  sudo tee /etc/apt/sources.list.d/endoriumfort.list
-
-sudo apt update
-sudo apt install endoriumfort-agent
-```
-
-This bypasses GPG verification and should be treated as a temporary workaround only.
-
-Unsigned fallback (only if APT GPG signing is not configured in CI):
-
-```bash
-echo "deb [trusted=yes] https://${REPO_OWNER}.github.io/${REPO_NAME}/apt stable main" | \
-  sudo tee /etc/apt/sources.list.d/endoriumfort.list
-```
+If GitHub Pages does not answer (`curl: (52) Empty reply from server`), use
+`https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/gh-pages/apt` in place of
+`https://${REPO_OWNER}.github.io/${REPO_NAME}/apt` in both commands. It serves the same
+signed files.

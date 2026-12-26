@@ -6,7 +6,7 @@ Guidance for Claude Code when working in this repository.
 
 DrawBridge holds the client-side agents of EndoriumFort (PAM bastion): the agent
 CLI `agent/`, the agent GUI `agent/gui/` (Fyne, separate Go module) and the
-release pipeline (`release-agent.yml`, `release.toml`). This repository is
+release pipeline (`release-agent.yml`). This repository is
 public: no internal host name, no secret, no code from a private repository.
 The relay is not here and must not come back.
 
@@ -61,8 +61,11 @@ tests, so CI runs gofmt, vet and a build on the three platforms when
 Tags are `v<agent/VERSION>` (agent's own version, not the bastion's); the first
 job of `release-agent.yml` refuses a tag that does not match. Bump
 `agent/VERSION` in the PR that prepares a release. Tag runs never restore a
-cache (`cache: false`). Signing steps are skipped when their secrets are absent
-(see README). Runners: every job runs on GitHub-hosted runners; never add a
+cache (`cache: false`). A job that builds gets no secret and no write right: a
+secret goes in the environment `release`, for a job that only signs (see README).
+Every published file must be in a `checksums-sha256*.txt` list that the job also
+writes in its log (`release-list` lines): the maintainer who signs compares them.
+Runners: every job runs on GitHub-hosted runners; never add a
 self-hosted runner, since a pull request from a fork could run code on it. `ci.yml` runs on Linux, macOS
 and Windows for every PR that touches the agent or the GUI; only the release jobs (`release-agent.yml`) wait for a `v*` tag.
 
