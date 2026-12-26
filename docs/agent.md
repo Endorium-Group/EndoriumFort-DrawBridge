@@ -334,7 +334,7 @@ Automated release packaging is handled by the GitHub Actions workflow
 `.github/workflows/release-agent.yml`, on a `v*` tag:
 
 - the `.deb`, `.rpm` and `.msi` are published on the GitHub release, with the binaries;
-  the `.pkg` too when the repository variable `RELEASE_MACOS` is `true`;
+  the `.pkg` for Apple silicon too when the repository variable `RELEASE_MACOS` is `true`;
 - a signed APT repository is published to GitHub Pages under `/apt`, once its key is
   configured (see [Build and signing](../README.md#build-and-signing)).
 
@@ -342,7 +342,7 @@ The `.msi` and the `.pkg` carry no Microsoft or Apple signature yet: Windows and
 warn before they open them. Check the download first with
 [Verify a release](../README.md#verify-a-release).
 
-Install from APT repository:
+Install from the APT repository (amd64 only; on arm64, install the `.deb` of the release):
 
 ```bash
 REPO_OWNER="endorium-group"

@@ -2,18 +2,19 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-export RELEASE_DIR="${RELEASE_DIR:-$ROOT_DIR/release}"
+RELEASE_DIR="$(cd "${RELEASE_DIR:-$ROOT_DIR/release}" && pwd)"
 OUT_DIR="${OUT_DIR:-$RELEASE_DIR/packages/linux}"
 VERSION="${VERSION:-$(tr -d '[:space:]' <"$ROOT_DIR/agent/VERSION")}"
-export VERSION
+export RELEASE_DIR VERSION
 
 if ! command -v nfpm >/dev/null 2>&1; then
 	echo "nfpm is required (mise install)" >&2
 	exit 1
 fi
 
-cd "$ROOT_DIR"
 mkdir -p "$OUT_DIR"
+OUT_DIR="$(cd "$OUT_DIR" && pwd)"
+cd "$ROOT_DIR"
 for GOARCH in amd64 arm64; do
 	export GOARCH
 	for format in deb rpm; do

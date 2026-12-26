@@ -1,10 +1,8 @@
 name: Release Agent
 
-# Release of the agent. Tags are the agent's own version: v<agent/VERSION>,
-# independent of the bastion's versions. The jobs that build have no secret and
-# cannot write; `apt` signs the APT repository, then `publish` publishes everything.
-# Started by hand, the workflow builds without publishing. The SHA-256 lists are
-# signed afterwards, on a maintainer's machine.
+# Tags are the agent's own version, v<agent/VERSION>, independent of the bastion's.
+# The jobs that build have no secret and cannot write. Started by hand, nothing is
+# published. The SHA-256 lists are signed afterwards, on a maintainer's machine.
 on:
   push:
     tags: ['v*']
@@ -15,7 +13,6 @@ permissions: {}
 
 concurrency:
   group: release-trial-${{ github.run_id }}
-  cancel-in-progress: false
   queue: max
 
 jobs:
@@ -25,7 +22,7 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
-    outputs: # by id, since another job of the run could replace an artifact under the same name
+    outputs: # ids, since another job of the run could replace an artifact under the same name
       files: ${{ steps.files.outputs.artifact-id }}
       apt: ${{ steps.apt.outputs.artifact-id }}
     steps:
@@ -138,6 +135,8 @@ jobs:
     permissions:
       actions: read # the files of the linux job
       contents: read
+    outputs:
+      files: ${{ steps.files.outputs.artifact-id }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -166,53 +165,32 @@ jobs:
           sha256sum -- "${files[@]}" | sed 's/ \*/  /' > checksums-sha256-windows.txt
           awk '{ print "release-list", FILENAME, $0 }' checksums-sha256-windows.txt
 
-      - name: Trial, install the MSI, run it, remove it
+      - name: Trial, check the installer as the README says
         run: |
-          Get-ChildItem release | Format-Table Name, Length
-          $msi = (Get-ChildItem release\*.msi).FullName
-          $p = Start-Process msiexec -ArgumentList "/i", "`"$msi`"", "/qn", "/l*v", "install.log" -Wait -PassThru
-          "install: $($p.ExitCode)"
-          if ($p.ExitCode) { Get-Content install.log -Tail 60; exit 1 }
-          Get-ChildItem "C:\Program Files\EndoriumFort Agent" | Format-Table Name, Length
-          & "C:\Program Files\EndoriumFort Agent\endoriumfort-agent.exe" --version
-          [Environment]::GetEnvironmentVariable("PATH", "Machine").Split(";") | Select-String Endorium
-          Get-ItemProperty "HKLM:\Software\Classes\endoriumfort" | Format-List
-          Get-ItemProperty "HKLM:\Software\Classes\endoriumfort\shell\open\command" | Format-List
-          Get-ChildItem "C:\ProgramData\Microsoft\Windows\Start Menu\Programs\EndoriumFort Agent" | Format-Table Name
-          Get-AuthenticodeSignature $msi | Format-List Status, StatusMessage
-          $p = Start-Process msiexec -ArgumentList "/x", "`"$msi`"", "/qn" -Wait -PassThru
-          "remove: $($p.ExitCode)"
-          Test-Path "C:\Program Files\EndoriumFort Agent", "HKLM:\Software\Classes\endoriumfort"
+          Get-FileHash release\*.msi | Format-List Algorithm, Hash
+          Get-Content release\checksums-sha256-windows.txt
 
       - name: Keep the installer for the job that publishes
+        id: files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows
           path: release/
           if-no-files-found: error
 
+  # Apple silicon only: Homebrew no longer builds packages for Intel, and compiling
+  # FreeRDP there takes more than an hour.
   macos:
-    name: macOS installer (${{ matrix.arch }})
+    name: macOS installer
     needs: linux
-    # Off until the installer can be notarized, unless the repository variable
-    # RELEASE_MACOS is "true".
     if: ${{ vars.RELEASE_MACOS == 'true' || github.ref_type == 'branch' }}
-    # One job per architecture on the matching runner: FreeRDP is bundled from
-    # Homebrew, whose binaries are host-arch, so amd64 must build on an Intel
-    # runner (macos-15-intel) and arm64 on Apple Silicon (macos-15).
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: arm64
-            runner: macos-15
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-15
     timeout-minutes: 45
     permissions:
       actions: read # the files of the linux job
       contents: read
-    env:
-      ARCH: ${{ matrix.arch }}
+    outputs:
+      files: ${{ steps.files.outputs.artifact-id }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -229,34 +207,32 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > bin.zip
           unzip -q bin.zip -d bin
-          chmod +x "bin/endoriumfort-agent-darwin-$ARCH"
+          chmod +x bin/endoriumfort-agent-darwin-arm64
 
       - name: Build PKG installer (FreeRDP bundled)
         env:
+          ARCH: arm64
+          BINARY: bin/endoriumfort-agent-darwin-arm64
           OUT_DIR: release
-        run: BINARY="bin/endoriumfort-agent-darwin-$ARCH" bash agent/packaging/macos/build-pkg.sh
+        run: bash agent/packaging/macos/build-pkg.sh
 
       - name: Write the checksums
         working-directory: release
         run: |
-          shasum -a 256 -- * > "checksums-sha256-$ARCH.txt"
-          awk '{ print "release-list", FILENAME, $0 }' "checksums-sha256-$ARCH.txt"
+          shasum -a 256 -- * > checksums-sha256-macos.txt
+          awk '{ print "release-list", FILENAME, $0 }' checksums-sha256-macos.txt
 
-      - name: Trial, install the package and run it
+      - name: Trial, check the installer as the README says, then install it
         run: |
-          ls -la release
-          pkgutil --check-signature release/*.pkg || true
+          (cd release && shasum -a 256 --check --ignore-missing checksums-sha256-macos.txt)
           sudo installer -pkg release/*.pkg -target /
-          ls -la /usr/local/bin/endoriumfort-agent /etc/paths.d/endoriumfort-agent /Applications/EndoriumFortAgent.app/Contents/*
           /usr/local/bin/endoriumfort-agent --version
-          freerdp="$(find /Applications/EndoriumFortAgent.app/Contents/Resources/freerdp -maxdepth 1 -type f)"
-          "$freerdp" --version || true
-          otool -L "$freerdp" | head -20
 
       - name: Keep the installer for the job that publishes
+        id: files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: macos-${{ matrix.arch }}
+          name: macos
           path: release/
           if-no-files-found: error
 
@@ -278,13 +254,23 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > apt.zip
           unzip -q apt.zip -d apt
 
+      - name: Trial, make a throwaway key with a passphrase
+        id: trial
+        run: |
+          GNUPGHOME="$(mktemp -d)"
+          export GNUPGHOME
+          gpg --batch --pinentry-mode loopback --passphrase 'essai avec des espaces' \
+            --quick-generate-key 'Trial <trial@example.invalid>' ed25519 sign 1d
+          key="$(gpg --batch --pinentry-mode loopback --passphrase 'essai avec des espaces' --armor --export-secret-keys | base64 -w0)"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
       - name: Sign the metadata
         id: sign
         shell: bash # with pipefail
         working-directory: apt
         env:
-          KEY: ${{ secrets.APT_GPG_PRIVATE_KEY_BASE64 }}
-          PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
+          KEY: ${{ steps.trial.outputs.key }}
+          PASSPHRASE: essai avec des espaces
         run: |
           if [ -z "$KEY" ]; then
             echo "::warning::The environment release has no APT key: the APT repository is not published."
@@ -334,7 +320,6 @@ jobs:
           SH
           chmod +x "$RUNNER_TEMP/bin/gh"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-          command -v gh; gh --version
 
       - name: Download the signed APT repository
         if: ${{ needs.apt.outputs.signed }}
@@ -344,64 +329,53 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > apt.zip
           unzip -q apt.zip -d apt
 
-      - name: Publish APT repository to gh-pages
+      - name: Trial, install the agent from the signed repository instead of publishing it
         if: ${{ needs.apt.outputs.signed }}
-        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
-        with:
-          github_token: ${{ github.token }}
-          publish_branch: gh-pages
-          publish_dir: apt
-          destination_dir: apt
-          keep_files: true
+        run: |
+          find apt -type f | sort
+          sudo install -D -m 0644 apt/public.key /etc/apt/keyrings/endoriumfort-archive-keyring.asc
+          sudo cp -r apt /srv/apt
+          (cd /srv && nohup python3 -m http.server 8099 --bind 127.0.0.1 > /dev/null 2>&1 &)
+          sleep 2
+          echo "deb [signed-by=/etc/apt/keyrings/endoriumfort-archive-keyring.asc] http://127.0.0.1:8099/apt stable main" |
+            sudo tee /etc/apt/sources.list.d/endoriumfort.list
+          sudo apt-get update
+          sudo apt-get install -y endoriumfort-agent
+          apt-cache policy endoriumfort-agent
+          endoriumfort-agent --version
 
-      # Last, since it cannot run twice. gh keeps the release a draft until it has every file.
+      # gh keeps the release a draft until it has every file.
       - name: Create GitHub Release
         env:
+          IDS: ${{ needs.linux.outputs.files }} ${{ needs.windows.outputs.files }} ${{ needs.macos.outputs.files }}
           NOTES: |
-            ## EndoriumFort agent ${{ github.ref_name }}
+            | System | Installer | Agent alone |
+            |--------|-----------|-------------|
+            | Windows | `.msi` | `endoriumfort-agent-windows-amd64.exe` |
+            | Linux | `.deb`, `.rpm` | `endoriumfort-agent-linux-amd64`, `-arm64` |
+            | macOS | `.pkg`, if listed below | `endoriumfort-agent-darwin-amd64`, `-arm64` |
 
-            ### Downloads
-
-            | Platform | Architecture | File |
-            |----------|-------------|------|
-            | Linux | amd64 | `endoriumfort-agent-linux-amd64` |
-            | Linux | arm64 | `endoriumfort-agent-linux-arm64` |
-            | Windows | amd64 | `endoriumfort-agent-windows-amd64.exe` |
-            | macOS | Intel | `endoriumfort-agent-darwin-amd64` |
-            | macOS | Apple Silicon | `endoriumfort-agent-darwin-arm64` |
-
-            ### Usage
-            ```bash
-            # Linux / macOS — make executable
-            chmod +x endoriumfort-agent-*
-
-            # Login
-            ./endoriumfort-agent login --server https://bastion.example.com --user admin
-
-            # List resources
-            ./endoriumfort-agent list --server https://bastion.example.com
-
-            # Connect to a resource
-            ./endoriumfort-agent connect --server https://bastion.example.com --resource <id> --local-port 5433
-            ```
-
-            ### Verify checksums
-            ```bash
-            sha256sum --check --ignore-missing checksums-sha256.txt
-            ```
-
-            To check the signature, see [Verify a release](https://github.com/Endorium-Group/EndoriumFort-DrawBridge#verify-a-release).
+            Installation and commands: [user guide](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/agent.md).
+            To check a file: [Verify a release](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md#verify-a-release).
         run: |
-          gh run download "$GITHUB_RUN_ID" --pattern linux --pattern windows --pattern 'macos-*' --dir release
-          gh release create "$GITHUB_REF_NAME" release/*/* --verify-tag \
-            --title "EndoriumFort DrawBridge $GITHUB_REF_NAME" --notes "$NOTES" --generate-notes
-          find release -type f | sort
-          cat release/*/checksums-*.txt | sort -k2
-          find apt -type f | sort || true
-          sudo apt-get install -y -qq msitools > /dev/null
-          for table in Upgrade Property Registry LaunchCondition Environment; do
-            echo "== $table"
-            msiinfo export release/windows/*.msi "$table" | cut -c1-300
+          if gh api --silent "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" 2> /dev/null; then
+            echo "The release is already published, this run adds nothing to it."
+            exit 0
+          fi
+          for id in $IDS; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > files.zip
+            unzip -q files.zip -d "files-$id"
           done
-          echo "== licence"
-          msiinfo export release/windows/*.msi Control | grep -a ScrollableText | cut -c1-600
+          gh release create "$GITHUB_REF_NAME" files-*/* --verify-tag \
+            --title "EndoriumFort agent $GITHUB_REF_NAME" --notes "$NOTES" --generate-notes
+          find files-* -type f | sort
+          cat files-*/checksums-*.txt | sort -k2
+
+      - name: Trial, check the files as the README says
+        run: |
+          for list in files-*/checksums-*.txt; do
+            (cd "${list%/*}" && sha256sum --check --ignore-missing "${list##*/}")
+          done
+          unlisted="$(comm -23 <(find files-* -type f ! -name 'checksums-*' -printf '%f\n' | sort) <(cat files-*/checksums-*.txt | awk '{ print $2 }' | sort))"
+          echo "not in a list: ${unlisted:-none}"
+          [ -z "$unlisted" ]

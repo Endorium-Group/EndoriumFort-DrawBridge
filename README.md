@@ -52,11 +52,11 @@ publishes:
 
 - the agent binaries (Linux amd64/arm64, Windows amd64, macOS Intel/Apple Silicon) and a CycloneDX SBOM;
 - `.deb`/`.rpm`, plus a signed APT repository on the `gh-pages` branch (`/apt`);
-- `.msi` (Windows), and `.pkg` (macOS, FreeRDP bundled) when the repository variable `RELEASE_MACOS` is `true`.
+- `.msi` (Windows), and `.pkg` (macOS on Apple silicon, FreeRDP bundled) when the repository variable `RELEASE_MACOS` is `true`.
 
 Every file is in a SHA-256 list: `checksums-sha256.txt`, or
-`checksums-sha256-windows.txt` and `checksums-sha256-<arch>.txt` for the Windows and
-macOS installers. The lists are signed on a maintainer's machine, not in CI.
+`checksums-sha256-windows.txt` for the `.msi` and `checksums-sha256-macos.txt` for the
+`.pkg`. The lists are signed on a maintainer's machine, not in CI.
 
 ### Verify a release
 
@@ -70,6 +70,10 @@ cosign verify-blob --key cosign.pub \
 sha256sum --check --ignore-missing checksums-sha256.txt
 ```
 
+The `.msi` and the `.pkg` have lists of their own: use them in place of
+`checksums-sha256.txt`. macOS has `shasum -a 256` for `sha256sum`; on Windows, compare
+the list with `Get-FileHash <file>`.
+
 `--insecure-ignore-tlog=true` is expected: the signatures are not recorded in the
 public Sigstore log. The signature is added shortly after the release is published.
 
@@ -81,15 +85,18 @@ Run workflow), it builds them without publishing anything.
 
 The jobs that build have no secret and cannot write to the repository. The APT
 repository is signed in a job of its own, the only one that reads the secrets of the
-environment `release` (Settings › Environments). Without them, it is not published:
+environment `release` (Settings › Environments), which must accept the tags `v*` and
+nothing else. Without them, it is not published:
 
 | Secret | Used for |
 | ------ | -------- |
 | `APT_GPG_PRIVATE_KEY_BASE64` | the key that signs the APT repository (`gpg --armor --export-secret-keys <key> \| base64`) |
 | `APT_GPG_PASSPHRASE` | its passphrase, if it has one |
 
-GitHub Pages must serve the `gh-pages` branch for the APT repository. The `.msi` and
-the `.pkg` are not signed yet. User guide: [`docs/agent.md`](docs/agent.md).
+To publish it later for the same release, add the secrets, then within 30 days start
+only the job *Sign the APT repository* of that run again: *Re-run all jobs* would build
+other files. GitHub Pages must serve the `gh-pages` branch, which the first signed release creates.
+The `.msi` and the `.pkg` are not signed yet. User guide: [`docs/agent.md`](docs/agent.md).
 
 ## License
 
