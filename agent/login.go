@@ -12,14 +12,16 @@ const (
 )
 
 var (
-	errCodeWanted  = errors.New("le code de l'application d'authentification est demandé")
-	errPasskeyOnly = errors.New("ce compte n'a qu'une clé d'accès, que l'agent ne lit pas : ouvrez la ressource depuis la console, ou ajoutez une application d'authentification à votre compte")
-	errFirstSignIn = errors.New("terminez d'abord votre première connexion dans la console (mot de passe, second facteur)")
+	errCodeWanted    = errors.New("le code de l'application d'authentification est demandé")
+	errNoCode        = errors.New("aucun code donné. Si votre compte n'a qu'une clé d'accès (passkey), ouvrez la ressource depuis la console")
+	errCodeOrPasskey = errors.New("code refusé. Si votre compte n'a qu'une clé d'accès (passkey), ouvrez la ressource depuis la console")
+	errPasskeyOnly   = errors.New("ce compte n'a qu'une clé d'accès (passkey), que l'agent ne lit pas : ouvrez la ressource depuis la console, ou ajoutez une application d'authentification à votre compte")
+	errSetupWanted   = errors.New("votre compte est à compléter : connectez-vous à la console, elle vous demandera ce qui manque (nouveau mot de passe ou second facteur)")
 )
 
 // signIn asks askCode for the code when the account needs one and EF_TOTP_CODE
 // is not set. askCode is told whether the server refused the previous one.
-func signIn(serverURL, user, password string, insecureTLS bool, askCode func(refused bool) string) (string, string, error) {
+func signIn(serverURL, user, password string, insecureTLS bool, askCode func(refused bool) (string, error)) (string, string, error) {
 	code := digits(os.Getenv("EF_TOTP_CODE"))
 	token, role, err := apiLogin(serverURL, user, password, code, insecureTLS)
 	if code != "" && codeRefused(err) {
@@ -29,16 +31,21 @@ func signIn(serverURL, user, password string, insecureTLS bool, askCode func(ref
 		return token, role, err
 	}
 
-	for try := range codeTries {
-		if code = digits(askCode(try > 0)); code == "" {
-			if try > 0 {
-				break
+	refused := false
+	for range codeTries {
+		typed, readErr := askCode(refused)
+		if code = digits(typed); code != "" {
+			if token, role, err = apiLogin(serverURL, user, password, code, insecureTLS); !codeRefused(err) {
+				return token, role, err
 			}
-			return "", "", errors.New("aucun code donné : saisissez-le, ou passez-le dans EF_TOTP_CODE. Un compte qui n'a qu'une clé d'accès s'utilise depuis la console")
+			refused = true
 		}
-		if token, role, err = apiLogin(serverURL, user, password, code, insecureTLS); !codeRefused(err) {
-			return token, role, err
+		if readErr != nil {
+			break
 		}
+	}
+	if !refused {
+		return "", "", errNoCode
 	}
 	return "", "", errors.New("code refusé")
 }

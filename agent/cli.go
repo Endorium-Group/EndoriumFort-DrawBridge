@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -141,12 +142,16 @@ func cmdLogin(args []string) {
 	}
 
 	stdin := bufio.NewReader(os.Stdin)
-	token, role, err := signIn(strings.TrimRight(*server, "/"), *user, *password, *insecure, func(refused bool) string {
+	token, role, err := signIn(strings.TrimRight(*server, "/"), *user, *password, *insecure, func(refused bool) (string, error) {
 		if refused {
 			fmt.Println("  Code refusé : attendez le suivant.")
 		}
-		return prompt(stdin, codeLabel)
+		fmt.Printf("  %s: ", codeLabel)
+		return stdin.ReadString('\n')
 	})
+	if errors.Is(err, errNoCode) {
+		err = fmt.Errorf("%w. Pour un script, donnez le code dans EF_TOTP_CODE", err)
+	}
 	if err != nil {
 		log.Fatalf("Échec de connexion: %v", err)
 	}

@@ -175,10 +175,13 @@ func apiLoginContext(ctx context.Context, serverURL, user, password, code string
 		} `json:"bootstrap"`
 	}
 	if err := requestAPIJSON(ctx, http.MethodPost, serverURL+"/api/auth/login", "", body, insecureTLS, apiResponseLimit, &result); err != nil {
-		// Reached by an IP address or a short name, the server answers this for an
-		// account that has a passkey, even when a code would do.
+		// At an IP address or a short name, a server answers this for an account
+		// that has a passkey. Some versions do even when a code would be enough.
 		if strings.Contains(err.Error(), "WebAuthn requires a valid domain") {
-			return "", "", errCodeWanted
+			if code == "" {
+				return "", "", errCodeWanted
+			}
+			return "", "", errCodeOrPasskey
 		}
 		return "", "", err
 	}
@@ -188,9 +191,9 @@ func apiLoginContext(ctx context.Context, serverURL, user, password, code string
 		}
 		return "", "", errPasskeyOnly
 	}
-	// Until that first sign-in is finished, the token opens nothing else.
+	// Until the account is complete, the token opens nothing else.
 	if result.Bootstrap.Required {
-		return "", "", errFirstSignIn
+		return "", "", errSetupWanted
 	}
 	if strings.TrimSpace(result.Token) == "" {
 		return "", "", fmt.Errorf("token de connexion manquant")

@@ -47,14 +47,14 @@ func interactiveMode() {
 	}
 
 	fmt.Printf("\n  Authentification... ")
-	token, role, err := signIn(serverURL, username, password, insecureTLS, func(refused bool) string {
+	token, role, err := signIn(serverURL, username, password, insecureTLS, func(refused bool) (string, error) {
 		if refused {
 			fmt.Print("✗ (code refusé : attendez le suivant)")
 		}
-		fmt.Println()
-		code := prompt(reader, codeLabel)
+		fmt.Printf("\n  %s: ", codeLabel)
+		code, err := reader.ReadString('\n')
 		fmt.Printf("  Vérification... ")
-		return code
+		return code, err
 	})
 	if err != nil {
 		fmt.Printf("✗\n")
@@ -246,7 +246,7 @@ func promptPasswordBytes(reader *bufio.Reader, label string) []byte {
 		pwBytes, err := term.ReadPassword(int(syscall.Stdin))
 		fmt.Println()
 		if err != nil {
-			log.Fatalf("Erreur de lecture du mot de passe: %v", err)
+			stop(reader, "  Erreur de lecture du mot de passe: %v", err)
 		}
 		trimmed := strings.TrimSpace(string(pwBytes))
 		zeroBytes(pwBytes)
