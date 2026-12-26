@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=https://nfpm.goreleaser.com/static/schema.json
+# .deb and .rpm of the agent. build-packages.sh runs it from the repository root
+# and sets the variables.
+name: endoriumfort-agent
+version: ${VERSION}
+arch: ${GOARCH}
+section: net
+priority: optional
+maintainer: EndoriumFort
+homepage: https://github.com/Endorium-Group/EndoriumFort-DrawBridge
+description: EndoriumFort Agent deep-link client
+license: EndoriumFort DrawBridge Source-Available License v1.1
+contents:
+  - src: ${RELEASE_DIR}/endoriumfort-agent-linux-${GOARCH}
+    dst: /usr/local/bin/endoriumfort-agent
+    expand: true
+    file_info: { mode: 0755 }
+  # The endoriumfort:// handler, hidden from the menus. Like the console entry, it
+  # runs in a terminal, where the tunnel's log stays visible.
+  - src: agent/packaging/linux/endoriumfort-agent.desktop
+    dst: /usr/share/applications/endoriumfort-agent.desktop
+    file_info: { mode: 0644 }
+  - src: agent/packaging/linux/endoriumfort-agent-console.desktop
+    dst: /usr/share/applications/endoriumfort-agent-console.desktop
+    file_info: { mode: 0644 }
+  - src: assets/logo-icon-dark.png
+    dst: /usr/share/pixmaps/endoriumfort-agent.png
+    file_info: { mode: 0644 }
+  - src: agent/installers/linux/install-protocol.sh
+    dst: /opt/endoriumfort-agent/installers/linux/install-protocol.sh
+    file_info: { mode: 0755 }
+  - src: agent/installers/linux/uninstall-protocol.sh
+    dst: /opt/endoriumfort-agent/installers/linux/uninstall-protocol.sh
+    file_info: { mode: 0755 }
+  - src: LICENSE
+    dst: /usr/share/doc/endoriumfort-agent/LICENSE
+    file_info: { mode: 0644 }
+  - src: THIRD-PARTY-NOTICES.md
+    dst: /usr/share/doc/endoriumfort-agent/THIRD-PARTY-NOTICES.md
+    file_info: { mode: 0644 }
+scripts:
+  postinstall: agent/packaging/linux/postinstall.sh
+# A FreeRDP client, so that RDP resources open at once.
+overrides:
+  deb:
+    depends: ['freerdp3-x11 | freerdp2-x11'] # the name changes with the release
+  rpm:
+    depends: [freerdp]

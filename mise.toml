@@ -4,6 +4,8 @@ experimental = true
 
 [tools]
 go = "1.27.5"
+nfpm = "2.49.2"
+syft = "1.57.2"
 
 [env]
 GOCACHE = "{{config_root}}/.gocache"

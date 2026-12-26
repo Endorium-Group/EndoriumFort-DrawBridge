@@ -1,97 +1,305 @@
 name: Release Agent
 
 # Release of the agent. Tags are the agent's own version: v<agent/VERSION>,
-# checked by the first job, independent of the bastion's versions.
+# independent of the bastion's versions. The jobs that build have no secret and
+# cannot write; `apt` signs the APT repository, then `publish` publishes everything.
+# Started by hand, the workflow builds without publishing. The SHA-256 lists are
+# signed afterwards, on a maintainer's machine.
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
+  workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+  queue: max
 
 jobs:
-  build-and-release:
+  linux:
+    name: Binaries and Linux packages
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check that the tag is on main
+        if: ${{ github.ref_type == 'tag' }}
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - name: Tag must match agent/VERSION
+        if: ${{ github.ref_type == 'tag' }}
+        run: |
+          expected="v$(tr -d '[:space:]' < agent/VERSION)"
+          if [ "$GITHUB_REF_NAME" != "$expected" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match agent/VERSION ($expected)" >&2
+            exit 1
+          fi
 
       - name: Setup toolchain (mise)
         uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
         with:
-          # Tag-triggered release: never restore a cache into published artifacts.
-          cache: false
-
-      - name: Extract version from tag
-        id: version
-        run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
-
-      - name: Tag must match agent/VERSION
-        env:
-          TAG_VERSION: ${{ steps.version.outputs.VERSION }}
-        run: |
-          expected="v$(tr -d '[:space:]' < agent/VERSION)"
-          if [ "$TAG_VERSION" != "$expected" ]; then
-            echo "Tag $TAG_VERSION does not match agent/VERSION ($expected)" >&2
-            exit 1
-          fi
+          version: 2026.12.15
+          cache: false # a release builds from nothing another run wrote
+          install_args: --locked
 
       - name: Build agent binaries
         working-directory: agent
         env:
-          VERSION: ${{ steps.version.outputs.VERSION }}
+          CGO_ENABLED: '0'
         run: |
-          LDFLAGS="-X main.version=${VERSION} -s -w"
-
-          echo "Building EndoriumFortAgent ${VERSION}..."
-
-          # Linux amd64
-          GOOS=linux GOARCH=amd64 go build -ldflags "$LDFLAGS" \
-            -o ../release/endoriumfort-agent-linux-amd64 .
-          echo "  ✓ Linux amd64"
-
-          # Linux arm64
-          GOOS=linux GOARCH=arm64 go build -ldflags "$LDFLAGS" \
-            -o ../release/endoriumfort-agent-linux-arm64 .
-          echo "  ✓ Linux arm64"
-
-          # Windows amd64
-          GOOS=windows GOARCH=amd64 go build -ldflags "$LDFLAGS" \
-            -o ../release/endoriumfort-agent-windows-amd64.exe .
-          echo "  ✓ Windows amd64"
-
-          # macOS amd64 (Intel)
-          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -ldflags "$LDFLAGS" \
-            -o ../release/endoriumfort-agent-darwin-amd64 .
-          echo "  ✓ macOS amd64"
-
-          # macOS arm64 (Apple Silicon)
-          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -ldflags "$LDFLAGS" \
-            -o ../release/endoriumfort-agent-darwin-arm64 .
-          echo "  ✓ macOS arm64"
-
-      - name: Generate checksums
-        working-directory: release
-        run: sha256sum endoriumfort-agent-* > checksums-sha256.txt
+          version="$(tr -d '[:space:]' < VERSION)"
+          for target in linux/amd64 linux/arm64 windows/amd64 darwin/amd64 darwin/arm64; do
+            export GOOS="${target%/*}" GOARCH="${target#*/}"
+            suffix=''
+            [ "$GOOS" != windows ] || suffix=.exe
+            go build -trimpath -ldflags "-s -w -X main.version=$version" \
+              -o "../release/endoriumfort-agent-$GOOS-$GOARCH$suffix" .
+            echo "built $target"
+          done
 
       - name: Generate repository SBOM (CycloneDX)
-        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-        with:
-          path: .
-          format: cyclonedx-json
-          output-file: release/repository-sbom.cdx.json
-          # Attached to the release below: a full artifact quota must not
-          # stop the release.
-          upload-artifact: false
+        run: syft scan dir:. --output cyclonedx-json=release/repository-sbom.cdx.json
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+      - name: Build DEB and RPM packages
+        env:
+          OUT_DIR: release
+        run: bash agent/packaging/linux/build-packages.sh
+
+      # Release files are signed through these lists, read from the log, which
+      # cannot be changed afterwards: every file must be in one.
+      - name: Write the checksums
+        working-directory: release
+        run: |
+          cp ../LICENSE ../THIRD-PARTY-NOTICES.md .
+          sha256sum -- * > checksums-sha256.txt
+          awk '{ print "release-list", FILENAME, $0 }' checksums-sha256.txt
+
+      - name: Build APT repository metadata
+        env:
+          PAGES: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          packages=dists/stable/main/binary-amd64
+          mkdir -p "dist/apt/$packages"
+          cp release/*_amd64.deb "dist/apt/$packages/"
+          cd dist/apt
+          dpkg-scanpackages "$packages" /dev/null > "$packages/Packages"
+          gzip -9 -k "$packages/Packages"
+          apt-ftparchive \
+            -o APT::FTPArchive::Release::Suite=stable \
+            -o APT::FTPArchive::Release::Codename=stable \
+            -o APT::FTPArchive::Release::Components=main \
+            -o APT::FTPArchive::Release::Architectures=amd64 \
+            release dists/stable > Release
+          mv Release dists/stable/
+          cat > index.html <<HTML
+          <html><body>
+          <h1>EndoriumFort APT Repository</h1>
+          <p>Repository URL:</p>
+          <pre>deb [signed-by=/etc/apt/keyrings/endoriumfort-archive-keyring.asc] $PAGES/apt stable main</pre>
+          </body></html>
+          HTML
+
+      - name: Keep the files for the other jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: 'EndoriumFort DrawBridge ${{ steps.version.outputs.VERSION }}'
-          body: |
-            ## EndoriumFort agent ${{ steps.version.outputs.VERSION }}
+          name: linux
+          path: release/
+          if-no-files-found: error
+
+      - name: Keep the APT repository for the job that signs it
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apt
+          path: dist/apt/
+          if-no-files-found: error
+
+  windows:
+    name: Windows installer
+    needs: linux
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      actions: read # the files of the linux job
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install WiX CLI
+        run: dotnet tool install --global wix --version 5.0.2 # the version build-msi.ps1 asks for
+
+      - name: Download the agent
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download $env:GITHUB_RUN_ID --name linux --dir bin
+
+      - name: Build MSI installer
+        run: .\agent\packaging\windows\build-msi.ps1 -BinaryPath bin\endoriumfort-agent-windows-amd64.exe -OutputDir release
+
+      - name: Write the checksums
+        shell: bash
+        working-directory: release
+        run: |
+          sha256sum -- *.msi | sed 's/ \*/  /' > checksums-sha256-windows.txt
+          awk '{ print "release-list", FILENAME, $0 }' checksums-sha256-windows.txt
+
+      - name: Keep the installer for the job that publishes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: release/
+          if-no-files-found: error
+
+  macos:
+    name: macOS installer (${{ matrix.arch }})
+    needs: linux
+    # Off until the installer can be notarized, unless the repository variable
+    # RELEASE_MACOS is "true".
+    if: ${{ vars.RELEASE_MACOS == 'true' }}
+    # One job per architecture on the matching runner: FreeRDP is bundled from
+    # Homebrew, whose binaries are host-arch, so amd64 must build on an Intel
+    # runner (macos-15-intel) and arm64 on Apple Silicon (macos-15).
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: macos-15-intel
+          - arch: arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      actions: read # the files of the linux job
+      contents: read
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install FreeRDP for bundling
+        run: brew install freerdp dylibbundler
+
+      - name: Download the agent
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name linux --dir bin
+          chmod +x "bin/endoriumfort-agent-darwin-$ARCH"
+
+      - name: Build PKG installer (FreeRDP bundled)
+        env:
+          OUT_DIR: release
+        run: BINARY="bin/endoriumfort-agent-darwin-$ARCH" bash agent/packaging/macos/build-pkg.sh
+
+      - name: Write the checksums
+        working-directory: release
+        run: |
+          shasum -a 256 -- *.pkg > "checksums-sha256-$ARCH.txt"
+          awk '{ print "release-list", FILENAME, $0 }' "checksums-sha256-$ARCH.txt"
+
+      - name: Keep the installer for the job that publishes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-${{ matrix.arch }}
+          path: release/
+          if-no-files-found: error
+
+  apt:
+    name: Sign the APT repository
+    needs: linux
+    if: ${{ github.ref_type == 'tag' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release # holds the only signing key
+    permissions:
+      actions: read # the files of the linux job
+    outputs:
+      signed: ${{ steps.sign.outputs.signed }}
+    steps:
+      - name: Download the repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name apt --dir apt
+
+      - name: Sign the metadata
+        id: sign
+        shell: bash # with pipefail
+        working-directory: apt
+        env:
+          KEY: ${{ secrets.APT_GPG_PRIVATE_KEY_BASE64 }}
+          PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::warning::The environment release has no APT key: the APT repository is not published."
+            exit 0
+          fi
+          GNUPGHOME="$(mktemp -d)"
+          export GNUPGHOME
+          base64 --decode <<<"$KEY" | gpg --batch --import
+          gpg --armor --export > public.key
+          sign() {
+            gpg --batch --pinentry-mode loopback --passphrase-fd 3 --armor "$@" dists/stable/Release 3<<<"$PASSPHRASE"
+          }
+          sign --output dists/stable/InRelease --clear-sign
+          sign --output dists/stable/Release.gpg --detach-sign
+          echo signed=true >> "$GITHUB_OUTPUT"
+
+      - name: Keep the signed repository for the job that publishes
+        if: ${{ steps.sign.outputs.signed }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apt-signed
+          path: apt/
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: [linux, windows, macos, apt]
+    # A skipped macos job must not skip this one.
+    if: ${{ github.ref_type == 'tag' && !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read # the files of the other jobs
+      contents: write # the release and the gh-pages branch
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download the signed APT repository
+        if: ${{ needs.apt.outputs.signed }}
+        run: gh run download "$GITHUB_RUN_ID" --name apt-signed --dir apt
+
+      - name: Publish APT repository to gh-pages
+        if: ${{ needs.apt.outputs.signed }}
+        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
+        with:
+          github_token: ${{ github.token }}
+          publish_branch: gh-pages
+          publish_dir: apt
+          destination_dir: apt
+          keep_files: true
+
+      # Last, since it cannot run twice. gh keeps the release a draft until it has every file.
+      - name: Create GitHub Release
+        env:
+          NOTES: |
+            ## EndoriumFort agent ${{ github.ref_name }}
 
             ### Downloads
 
@@ -124,354 +332,7 @@ jobs:
             ```
 
             To check the signature, see [Verify a release](https://github.com/Endorium-Group/EndoriumFort-DrawBridge#verify-a-release).
-          files: |
-            release/endoriumfort-agent-linux-amd64
-            release/endoriumfort-agent-linux-arm64
-            release/endoriumfort-agent-windows-amd64.exe
-            release/endoriumfort-agent-darwin-amd64
-            release/endoriumfort-agent-darwin-arm64
-            release/checksums-sha256.txt
-            release/repository-sbom.cdx.json
-            LICENSE
-            THIRD-PARTY-NOTICES.md
-          generate_release_notes: true
-
-  linux-installers:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    needs: [build-and-release]
-    env:
-      APT_GPG_PRIVATE_KEY_BASE64: ${{ secrets.APT_GPG_PRIVATE_KEY_BASE64 }}
-      APT_GPG_PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
-      APT_GPG_KEY_ID: ${{ secrets.APT_GPG_KEY_ID }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup toolchain (mise)
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
-        with:
-          # Tag-triggered release: never restore a cache into published artifacts.
-          cache: false
-
-      - name: Setup Ruby (for fpm)
-        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
-        with:
-          ruby-version: '3.3'
-
-      - name: Install packaging dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y rpm
-          gem install --no-document fpm
-
-      - name: Build Linux agent binaries
-        working-directory: agent
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          LDFLAGS="-X main.version=${VERSION} -s -w"
-          mkdir -p ../release
-          GOOS=linux GOARCH=amd64 go build -ldflags "$LDFLAGS" -o ../release/endoriumfort-agent-linux-amd64 .
-          GOOS=linux GOARCH=arm64 go build -ldflags "$LDFLAGS" -o ../release/endoriumfort-agent-linux-arm64 .
-
-      - name: Build DEB and RPM packages
-        run: |
-          chmod +x agent/packaging/linux/build-packages.sh
-          VERSION="${GITHUB_REF_NAME#v}" bash agent/packaging/linux/build-packages.sh
-
-      - name: Generate Linux installer checksums
-        working-directory: release/packages/linux
-        run: sha256sum *.deb *.rpm > checksums-sha256-linux-packages.txt
-
-      - name: Upload Linux installers to release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
-        with:
-          files: |
-            release/packages/linux/*.deb
-            release/packages/linux/*.rpm
-            release/packages/linux/checksums-sha256-linux-packages.txt
-
-      - name: Install APT repository tooling
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y dpkg-dev apt-utils gnupg
-
-      - name: Build APT repository metadata
-        env:
-          REPO_OWNER: ${{ github.repository_owner }}
-          REPO_NAME: ${{ github.event.repository.name }}
-        run: |
-          set -euo pipefail
-          APT_ROOT="release/apt-repo"
-          DIST_DIR_AMD64="$APT_ROOT/dists/stable/main/binary-amd64"
-          DIST_DIR_ALL="$APT_ROOT/dists/stable/main/binary-all"
-          mkdir -p "$DIST_DIR_AMD64" "$DIST_DIR_ALL"
-
-          cp release/packages/linux/*_amd64.deb "$DIST_DIR_AMD64" || true
-          cp release/packages/linux/*_all.deb "$DIST_DIR_ALL" || true
-
-          if ! compgen -G "$DIST_DIR_AMD64/*.deb" > /dev/null && ! compgen -G "$DIST_DIR_ALL/*.deb" > /dev/null; then
-            echo "No DEB packages found for APT repository" >&2
-            exit 1
-          fi
-
-          if compgen -G "$DIST_DIR_AMD64/*.deb" > /dev/null; then
-            (
-              cd "$APT_ROOT"
-              dpkg-scanpackages "dists/stable/main/binary-amd64" /dev/null > "dists/stable/main/binary-amd64/Packages"
-            )
-            gzip -9 -f -k "$DIST_DIR_AMD64/Packages"
-          fi
-
-          if compgen -G "$DIST_DIR_ALL/*.deb" > /dev/null; then
-            (
-              cd "$APT_ROOT"
-              dpkg-scanpackages "dists/stable/main/binary-all" /dev/null > "dists/stable/main/binary-all/Packages"
-            )
-            gzip -9 -f -k "$DIST_DIR_ALL/Packages"
-          fi
-
-          apt-ftparchive \
-            -o APT::FTPArchive::Release::Suite="stable" \
-            -o APT::FTPArchive::Release::Codename="stable" \
-            -o APT::FTPArchive::Release::Components="main" \
-            -o APT::FTPArchive::Release::Architectures="amd64 all" \
-            release "$APT_ROOT/dists/stable" > "$APT_ROOT/dists/stable/Release"
-
-          printf '%s\n' \
-            '<html><body>' \
-            '<h1>EndoriumFort APT Repository</h1>' \
-            '<p>Repository URL:</p>' \
-            "<pre>deb [signed-by=/etc/apt/keyrings/endoriumfort-archive-keyring.asc] https://${REPO_OWNER}.github.io/${REPO_NAME}/apt stable main</pre>" \
-            '</body></html>' \
-            > "$APT_ROOT/index.html"
-
-      - name: Sign APT repository metadata (optional)
-        if: ${{ env.APT_GPG_PRIVATE_KEY_BASE64 != '' }}
-        run: |
-          set -euo pipefail
-          GNUPGHOME="$RUNNER_TEMP/gnupg"
-          mkdir -p "$GNUPGHOME"
-          chmod 700 "$GNUPGHOME"
-
-          echo "$APT_GPG_PRIVATE_KEY_BASE64" | base64 -d > "$RUNNER_TEMP/apt-signing-key.asc"
-          gpg --batch --import "$RUNNER_TEMP/apt-signing-key.asc"
-
-          KEY_REF="${APT_GPG_KEY_ID:-}"
-          if [[ -z "$KEY_REF" ]]; then
-            KEY_REF="$(gpg --batch --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')"
-          fi
-          if [[ -z "$KEY_REF" ]]; then
-            echo "Unable to determine signing key fingerprint" >&2
-            exit 1
-          fi
-
-          gpg --batch --yes --armor --export "$KEY_REF" > release/apt-repo/public.key
-
-          SIGN_ARGS=(--batch --yes --pinentry-mode loopback --default-key "$KEY_REF")
-          if [[ -n "${APT_GPG_PASSPHRASE:-}" ]]; then
-            SIGN_ARGS+=(--passphrase "$APT_GPG_PASSPHRASE")
-          fi
-
-          gpg "${SIGN_ARGS[@]}" --clearsign \
-            --output release/apt-repo/dists/stable/InRelease \
-            release/apt-repo/dists/stable/Release
-
-          gpg "${SIGN_ARGS[@]}" --detach-sign --armor \
-            --output release/apt-repo/dists/stable/Release.gpg \
-            release/apt-repo/dists/stable/Release
-
-      - name: Publish APT repository to gh-pages
-        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_branch: gh-pages
-          publish_dir: release/apt-repo
-          destination_dir: apt
-          keep_files: true
-
-  macos-installers:
-    needs: [build-and-release]
-    # macOS bills 10x per minute on GitHub runners: off unless the repository
-    # variable RELEASE_MACOS is "true".
-    if: ${{ vars.RELEASE_MACOS == 'true' }}
-    # One job per architecture on the matching runner: FreeRDP is bundled from
-    # Homebrew, whose binaries are host-arch, so amd64 must build on an Intel
-    # runner (macos-15-intel, macos-13 is retired) and arm64 on Apple Silicon (macos-14).
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: amd64
-            runner: macos-15-intel
-          - arch: arm64
-            runner: macos-14
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
-    env:
-      APPLE_NOTARY_APPLE_ID: ${{ secrets.APPLE_NOTARY_APPLE_ID }}
-      APPLE_NOTARY_TEAM_ID: ${{ secrets.APPLE_NOTARY_TEAM_ID }}
-      APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup toolchain (mise)
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
-        with:
-          # Tag-triggered release: never restore a cache into published artifacts.
-          cache: false
-
-      - name: Install FreeRDP for bundling
-        run: brew install freerdp dylibbundler
-
-      - name: Build macOS agent binary
-        working-directory: agent
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          LDFLAGS="-X main.version=${VERSION} -s -w"
-          mkdir -p ../release
-          CGO_ENABLED=0 GOOS=darwin GOARCH=${{ matrix.arch }} go build -ldflags "$LDFLAGS" -o ../release/endoriumfort-agent-darwin-${{ matrix.arch }} .
-
-      - name: Build PKG installer (FreeRDP bundled)
-        run: |
-          chmod +x agent/packaging/macos/build-pkg.sh
-          VERSION="${GITHUB_REF_NAME#v}" BINARY="$GITHUB_WORKSPACE/release/endoriumfort-agent-darwin-${{ matrix.arch }}" ARCH="${{ matrix.arch }}" bash agent/packaging/macos/build-pkg.sh
-
-      - name: Notarize macOS PKG installer (optional)
-        if: ${{ env.APPLE_NOTARY_APPLE_ID != '' && env.APPLE_NOTARY_TEAM_ID != '' && env.APPLE_NOTARY_PASSWORD != '' }}
-        run: |
-          for pkg in release/packages/macos/*.pkg; do
-            xcrun notarytool submit "$pkg" \
-              --apple-id "$APPLE_NOTARY_APPLE_ID" \
-              --team-id "$APPLE_NOTARY_TEAM_ID" \
-              --password "$APPLE_NOTARY_PASSWORD" \
-              --wait
-            xcrun stapler staple "$pkg"
-          done
-
-      - name: Generate macOS installer checksum
-        working-directory: release/packages/macos
-        run: shasum -a 256 *.pkg > checksums-sha256-${{ matrix.arch }}.txt
-
-      - name: Upload macOS installer to release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
-        with:
-          files: |
-            release/packages/macos/*.pkg
-            release/packages/macos/checksums-sha256-${{ matrix.arch }}.txt
-
-  windows-installers:
-    runs-on: windows-latest
-    timeout-minutes: 45
-    needs: [build-and-release]
-    env:
-      WINDOWS_SIGN_PFX_BASE64: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
-      WINDOWS_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGN_PFX_PASSWORD }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup toolchain (mise)
-        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
-        with:
-          # Tag-triggered release: never restore a cache into published artifacts.
-          cache: false
-
-      - name: Build Windows agent binary
-        working-directory: agent
-        shell: pwsh
-        run: |
-          $version = "${env:GITHUB_REF_NAME}".TrimStart('v')
-          $ldflags = "-X main.version=$version -s -w"
-          New-Item -ItemType Directory -Path ..\release -Force | Out-Null
-          $env:GOOS = "windows"
-          $env:GOARCH = "amd64"
-          go build -ldflags $ldflags -o ..\release\endoriumfort-agent-windows-amd64.exe .
-
-      - name: Install WiX CLI
-        shell: pwsh
-        run: |
-          dotnet tool install --global wix
-          "$env:USERPROFILE\\.dotnet\\tools" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          $wixVersionRaw = (wix --version).Trim()
-          $wixVersion = $null
-          $wixMajor = 0
-          if ($wixVersionRaw -match '(\d+)\.(\d+)\.(\d+)') {
-            $wixVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3])"
-            $wixMajor = [int]$Matches[1]
-          }
-          elseif ($wixVersionRaw -match '^(\d+)') {
-            $wixMajor = [int]$Matches[1]
-          }
-
-          if ($wixMajor -ge 7) {
-            & wix eula accept wix7
-            if ($LASTEXITCODE -ne 0) {
-              throw "Failed to accept WiX v7 EULA (wix7)."
-            }
-          }
-
-          $uiExtInstalled = $false
-          if ($wixVersion) {
-            & wix extension add -g "WixToolset.UI.wixext/$wixVersion"
-            if ($LASTEXITCODE -eq 0) {
-              $uiExtInstalled = $true
-            }
-          }
-
-          if (-not $uiExtInstalled) {
-            & wix extension add -g WixToolset.UI.wixext
-            if ($LASTEXITCODE -eq 0) {
-              $uiExtInstalled = $true
-            }
-          }
-
-          if (-not $uiExtInstalled) {
-            Write-Host "WiX UI extension install skipped; build script will fallback without branded UI if needed."
-          }
-
-          & wix extension list
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host "No WiX extensions listed."
-            $global:LASTEXITCODE = 0
-          }
-
-      - name: Build MSI installer
-        shell: pwsh
-        run: |
-          $version = "${env:GITHUB_REF_NAME}".TrimStart('v')
-          .\agent\packaging\windows\build-msi.ps1 -Version $version -BinaryPath .\release\endoriumfort-agent-windows-amd64.exe -OutputDir .\release\packages\windows
-
-      - name: Code sign MSI installers (optional)
-        if: ${{ env.WINDOWS_SIGN_PFX_BASE64 != '' && env.WINDOWS_SIGN_PFX_PASSWORD != '' }}
-        shell: pwsh
-        run: |
-          $pfxPath = Join-Path $env:RUNNER_TEMP "codesign.pfx"
-          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_SIGN_PFX_BASE64))
-          Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString -String $env:WINDOWS_SIGN_PFX_PASSWORD -Force -AsPlainText) | Out-Null
-
-          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter signtool.exe |
-            Sort-Object FullName -Descending |
-            Select-Object -First 1 -ExpandProperty FullName
-          if (-not $signtool) { throw "signtool.exe not found" }
-
-          Get-ChildItem -Path "release/packages/windows" -Filter *.msi | ForEach-Object {
-            & $signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $pfxPath /p $env:WINDOWS_SIGN_PFX_PASSWORD $_.FullName
-          }
-
-      - name: Generate Windows installer checksums
-        shell: pwsh
-        run: |
-          $path = "release/packages/windows"
-          Get-ChildItem -Path $path -Filter *.msi | ForEach-Object {
-            $hash = (Get-FileHash -Algorithm SHA256 -Path $_.FullName).Hash.ToLower()
-            "$hash  $($_.Name)"
-          } | Set-Content -Path "$path/checksums-sha256-windows.txt" -Encoding utf8
-
-      - name: Upload Windows installer to release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
-        with:
-          files: |
-            release/packages/windows/*.msi
-            release/packages/windows/checksums-sha256-windows.txt
+          gh run download "$GITHUB_RUN_ID" --pattern linux --pattern windows --pattern 'macos-*' --dir release
+          gh release create "$GITHUB_REF_NAME" release/*/* --verify-tag \
+            --title "EndoriumFort DrawBridge $GITHUB_REF_NAME" --notes "$NOTES" --generate-notes

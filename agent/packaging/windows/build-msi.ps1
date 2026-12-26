@@ -68,63 +68,10 @@ if (-not $BannerPath) {
   }
 }
 
-$wix = Get-Command wix -ErrorAction SilentlyContinue
-if (-not $wix) {
-  throw "WiX CLI not found. Install with: dotnet tool install --global wix"
-}
-
-function Get-WixVersionInfo {
-  $raw = ((& wix --version 2>$null | Select-Object -First 1) -as [string]).Trim()
-  $major = 0
-  $normalized = ""
-  if ($raw -match "(\d+)\.(\d+)\.(\d+)") {
-    $major = [int]$Matches[1]
-    $normalized = "$($Matches[1]).$($Matches[2]).$($Matches[3])"
-  }
-  elseif ($raw -match "^(\d+)") {
-    $major = [int]$Matches[1]
-  }
-
-  return [PSCustomObject]@{
-    Raw = $raw
-    Major = $major
-    Normalized = $normalized
-  }
-}
-
-$wixVersionInfo = Get-WixVersionInfo
-$wixBuildEulaArgs = @()
-if ($wixVersionInfo.Major -ge 7) {
-  & wix eula accept wix7 2>$null
-  if ($LASTEXITCODE -ne 0) {
-    Write-Warning "Unable to persist WiX v7 EULA acceptance via 'wix eula accept'; continuing with per-build -acceptEula flag."
-  }
-  $wixBuildEulaArgs = @("-acceptEula", "wix7")
-}
-
-function Ensure-WixUiExtension {
-  $listOutput = (& wix extension list 2>$null | Out-String)
-  if ($LASTEXITCODE -eq 0 -and $listOutput -match "WixToolset.UI.wixext") {
-    return $true
-  }
-
-  if ($wixVersionInfo.Normalized) {
-    & wix extension add "WixToolset.UI.wixext/$($wixVersionInfo.Normalized)" 2>$null
-  }
-  if ($LASTEXITCODE -ne 0) {
-    & wix extension add WixToolset.UI.wixext 2>$null
-  }
-  if ($LASTEXITCODE -ne 0) {
-    if ($wixVersionInfo.Normalized) {
-      & wix extension add -g "WixToolset.UI.wixext/$($wixVersionInfo.Normalized)" 2>$null
-    }
-  }
-  if ($LASTEXITCODE -ne 0) {
-    & wix extension add -g WixToolset.UI.wixext 2>$null
-  }
-
-  $listOutput = (& wix extension list 2>$null | Out-String)
-  return ($LASTEXITCODE -eq 0 -and $listOutput -match "WixToolset.UI.wixext")
+# WiX asks companies for a maintenance fee from version 6 on.
+$wixVersion = "5.0.2"
+if (-not (Get-Command wix -ErrorAction SilentlyContinue) -or (& wix --version).Split("+")[0] -ne $wixVersion) {
+  throw "WiX $wixVersion is required. Install it with: dotnet tool install --global wix --version $wixVersion"
 }
 
 $work = Join-Path $env:TEMP ("endoriumfort-msi-" + [guid]::NewGuid().ToString("N"))
@@ -218,24 +165,20 @@ try {
     Convert-ImageToBmp -SourcePath $BannerPath -DestinationPath $bannerBmp -Width 493 -Height 58
     Convert-ImageToBmp -SourcePath $BannerPath -DestinationPath $dialogBmp -Width 493 -Height 312
 
-    if (Ensure-WixUiExtension) {
-      $uiBlock = @"
+    & wix extension add --global "WixToolset.UI.wixext/$wixVersion"
+    if ($LASTEXITCODE -ne 0) {
+      throw "WixToolset.UI.wixext $wixVersion could not be added"
+    }
+    $uiBlock = @"
     <ui:WixUI Id="WixUI_Minimal" />
     <WixVariable Id="WixUIBannerBmp" Value="$($bannerBmp.Replace('\\','\\\\'))" />
     <WixVariable Id="WixUIDialogBmp" Value="$($dialogBmp.Replace('\\','\\\\'))" />
 "@
-      $wixBuildExtArgs = @("-ext", "WixToolset.UI.wixext")
-    }
-    else {
-      Write-Warning "WixToolset.UI.wixext not available; installer UI branding is skipped for this build."
-    }
+    $wixBuildExtArgs = @("-ext", "WixToolset.UI.wixext/$wixVersion")
   }
 
   $wxsPath = Join-Path $work "EndoriumFortAgent.wxs"
-  function Write-WixSource {
-    param([string]$UiBlockContent)
-
-    @"
+  @"
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package Name="EndoriumFort Agent"
            Manufacturer="EndoriumFort"
@@ -245,7 +188,7 @@ try {
            Scope="perMachine">
 
     <MediaTemplate EmbedCab="yes" />
-${UiBlockContent}
+${uiBlock}
 
     <StandardDirectory Id="ProgramFiles6432Folder">
       <Directory Id="INSTALLFOLDER" Name="EndoriumFort Agent" />
@@ -308,40 +251,14 @@ ${shortcutIconBlock}
   </Package>
 </Wix>
 "@ | Set-Content -Path $wxsPath -Encoding UTF8
-  }
-
-  Write-WixSource -UiBlockContent $uiBlock
 
   $msiOut = Join-Path $OutputDir "EndoriumFortAgent-$Version-windows-$Arch.msi"
   if (Test-Path $msiOut) {
     Remove-Item -Path $msiOut -Force
   }
-  $wixBuildOutput = (& wix build @wixBuildEulaArgs $wxsPath -arch $wixArch -o $msiOut @wixBuildExtArgs 2>&1 | Out-String)
-  $wixExitCode = $LASTEXITCODE
-
-  if ($wixBuildOutput) {
-    Write-Host $wixBuildOutput
-  }
-
-  if ($wixBuildExtArgs.Count -gt 0 -and $wixBuildOutput -match "WIX0144") {
-    Write-Warning "WixToolset.UI.wixext could not be resolved at build time; retrying MSI build without UI branding."
-    $uiBlock = ""
-    $wixBuildExtArgs = @()
-    Write-WixSource -UiBlockContent $uiBlock
-
-    if (Test-Path $msiOut) {
-      Remove-Item -Path $msiOut -Force
-    }
-
-    $wixBuildOutput = (& wix build @wixBuildEulaArgs $wxsPath -arch $wixArch -o $msiOut 2>&1 | Out-String)
-    $wixExitCode = $LASTEXITCODE
-    if ($wixBuildOutput) {
-      Write-Host $wixBuildOutput
-    }
-  }
-
-  if ($wixExitCode -ne 0) {
-    throw "wix build failed with exit code $wixExitCode"
+  & wix build $wxsPath -arch $wixArch -o $msiOut @wixBuildExtArgs
+  if ($LASTEXITCODE -ne 0) {
+    throw "wix build failed with exit code $LASTEXITCODE"
   }
   if (-not (Test-Path $msiOut)) {
     throw "wix build completed without generating MSI: $msiOut"

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=EndoriumFort Agent
+Comment=EndoriumFort deep-link handler
+Exec=/usr/local/bin/endoriumfort-agent open-link %u
+Icon=endoriumfort-agent
+NoDisplay=true
+Terminal=true
+MimeType=x-scheme-handler/endoriumfort;
+Categories=Network;
