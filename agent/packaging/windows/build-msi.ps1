@@ -82,7 +82,9 @@ function Convert-ImageToBmp {
     [Parameter(Mandatory = $true)][string]$SourcePath,
     [Parameter(Mandatory = $true)][string]$DestinationPath,
     [Parameter(Mandatory = $true)][int]$Width,
-    [Parameter(Mandatory = $true)][int]$Height
+    [Parameter(Mandatory = $true)][int]$Height,
+    [int]$ArtX = 0,
+    [int]$ArtWidth = $Width
   )
 
   Add-Type -AssemblyName System.Drawing
@@ -98,13 +100,13 @@ function Convert-ImageToBmp {
         $graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
         $graphics.Clear([System.Drawing.Color]::White)
 
-        $scaleX = [double]$Width / [double]$src.Width
+        $scaleX = [double]$ArtWidth / [double]$src.Width
         $scaleY = [double]$Height / [double]$src.Height
         $scale = [Math]::Min($scaleX, $scaleY)
 
         $drawWidth = [int][Math]::Round($src.Width * $scale)
         $drawHeight = [int][Math]::Round($src.Height * $scale)
-        $offsetX = [int][Math]::Floor(($Width - $drawWidth) / 2)
+        $offsetX = $ArtX + [int][Math]::Floor(($ArtWidth - $drawWidth) / 2)
         $offsetY = [int][Math]::Floor(($Height - $drawHeight) / 2)
 
         $graphics.DrawImage($src, $offsetX, $offsetY, $drawWidth, $drawHeight)
@@ -139,6 +141,8 @@ try {
   if (Test-Path $logoIco) {
     Copy-Item $logoIco (Join-Path $work "logo-icon.ico") -Force
   }
+  Copy-Item (Join-Path $root "LICENSE") (Join-Path $work "LICENSE.txt") -Force
+  Copy-Item (Join-Path $root "THIRD-PARTY-NOTICES.md") (Join-Path $work "THIRD-PARTY-NOTICES.txt") -Force
 
   # The Start Menu shortcut launches the CLI (interactive mode); the endoriumfort://
   # handler runs it with open-link. Both open a console window with the agent output.
@@ -162,8 +166,19 @@ try {
 
     $bannerBmp = Join-Path $work "installer-banner.bmp"
     $dialogBmp = Join-Path $work "installer-dialog.bmp"
-    Convert-ImageToBmp -SourcePath $BannerPath -DestinationPath $bannerBmp -Width 493 -Height 58
-    Convert-ImageToBmp -SourcePath $BannerPath -DestinationPath $dialogBmp -Width 493 -Height 312
+    # WixUI writes its text over the rest of each picture.
+    Convert-ImageToBmp -SourcePath $BannerPath -DestinationPath $bannerBmp -Width 493 -Height 58 -ArtX 269 -ArtWidth 224
+    Convert-ImageToBmp -SourcePath $logoIconPng -DestinationPath $dialogBmp -Width 493 -Height 312 -ArtWidth 164
+
+    # Without WixUILicenseRtf, WixUI asks to accept a placeholder text. The lines of a
+    # paragraph are joined, since its box is narrower than the file.
+    $licenseRtf = Join-Path $work "license.rtf"
+    $license = [System.IO.File]::ReadAllText((Join-Path $work "LICENSE.txt")) -replace '\r', '' `
+      -replace '(?m)(?<!\n|^\d+\. .*)\n *(?=[^\s"\d])', ' ' `
+      -replace '[\\{}]', '\$0' `
+      -replace '\n *', "\par`n"
+    $license = [regex]::Replace($license, '[^\x00-\x7F]', { "\u$([int][char]$args[0].Value)?" })
+    Set-Content -Path $licenseRtf -Value "{\rtf1\ansi{\fonttbl{\f0 Segoe UI;}}\f0\fs16 $license}" -Encoding Ascii
 
     & wix extension add --global "WixToolset.UI.wixext/$wixVersion"
     if ($LASTEXITCODE -ne 0) {
@@ -171,6 +186,7 @@ try {
     }
     $uiBlock = @"
     <ui:WixUI Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="$licenseRtf" />
     <WixVariable Id="WixUIBannerBmp" Value="$($bannerBmp.Replace('\\','\\\\'))" />
     <WixVariable Id="WixUIDialogBmp" Value="$($dialogBmp.Replace('\\','\\\\'))" />
 "@
@@ -202,6 +218,8 @@ ${uiBlock}
       <ComponentRef Id="AgentExe" />
       <ComponentRef Id="BrandLogoIcon" />
       <ComponentRef Id="BrandLogoFull" />
+      <ComponentRef Id="License" />
+      <ComponentRef Id="ThirdPartyNotices" />
       <ComponentRef Id="ProtocolRegistry" />
       <ComponentRef Id="StartMenuShortcut" />
     </Feature>
@@ -223,6 +241,14 @@ ${shortcutIconBlock}
 
     <Component Id="BrandLogoFull" Directory="INSTALLFOLDER" Guid="*">
       <File Id="LogoFullPng" Source="$($work.Replace('\\','\\\\'))\\logo-full-blue.png" />
+    </Component>
+
+    <Component Id="License" Directory="INSTALLFOLDER" Guid="*">
+      <File Id="LicenseTxt" Source="$work\LICENSE.txt" />
+    </Component>
+
+    <Component Id="ThirdPartyNotices" Directory="INSTALLFOLDER" Guid="*">
+      <File Id="ThirdPartyNoticesTxt" Source="$work\THIRD-PARTY-NOTICES.txt" />
     </Component>
 
     <Component Id="ProtocolRegistry" Directory="INSTALLFOLDER" Guid="*">

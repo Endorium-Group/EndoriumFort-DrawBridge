@@ -56,7 +56,7 @@ tests, so CI runs gofmt, vet and a build on the three platforms when
 
 ## Releases
 
-`LICENSE` and `THIRD-PARTY-NOTICES.md` ship with every installer (`/usr/share/doc/endoriumfort-agent`, the macOS app's Resources) and with the release. Regenerate the notices with `mise run notices` (go-licenses) whenever a Go dependency changes.
+`LICENSE` and `THIRD-PARTY-NOTICES.md` ship with every installer (`/usr/share/doc/endoriumfort-agent`, the macOS app's Resources, the install folder on Windows) and with the release. Regenerate the notices with `mise run notices` (go-licenses) whenever a Go dependency changes.
 
 Tags are `v<agent/VERSION>` (agent's own version, not the bastion's); the first
 job of `release-agent.yml` refuses a tag that does not match. Bump
