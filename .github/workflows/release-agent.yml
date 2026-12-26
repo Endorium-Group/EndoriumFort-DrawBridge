@@ -8,6 +8,7 @@ name: Release Agent
 on:
   push:
     tags: ['v*']
+    branches: [sohukia/end-289-build-without-keys]
   workflow_dispatch:
 
 permissions: {}
@@ -166,7 +167,7 @@ jobs:
     needs: linux
     # Off until the installer can be notarized, unless the repository variable
     # RELEASE_MACOS is "true".
-    if: ${{ vars.RELEASE_MACOS == 'true' }}
+    if: ${{ vars.RELEASE_MACOS == 'true' || github.ref_type == 'branch' }}
     # One job per architecture on the matching runner: FreeRDP is bundled from
     # Homebrew, whose binaries are host-arch, so amd64 must build on an Intel
     # runner (macos-15-intel) and arm64 on Apple Silicon (macos-15).
@@ -222,7 +223,6 @@ jobs:
   apt:
     name: Sign the APT repository
     needs: linux
-    if: ${{ github.ref_type == 'tag' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: release # holds the only signing key
