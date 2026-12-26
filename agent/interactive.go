@@ -123,11 +123,11 @@ func interactiveMode() {
 
 	// Step 6: For SSH/RDP, ask which remote user to log in as.
 	sshUser := ""
-	if isSSHProtocol(selected.Protocol) {
+	if isSSHProtocol(selected.carried()) {
 		sshUser = promptWithDefault(reader, "Utilisateur SSH", username)
 	}
 	rdpUser := ""
-	if isRDPProtocol(selected.Protocol) {
+	if isRDPProtocol(selected.carried()) {
 		rdpUser = promptWithDefault(reader, "Utilisateur RDP", username)
 	}
 
@@ -146,7 +146,7 @@ func interactiveMode() {
 
 	// SSH resources open a native terminal on the tunnel once it is ready; the
 	// tunnel keeps running in the background until Ctrl+C.
-	if isSSHProtocol(selected.Protocol) {
+	if isSSHProtocol(selected.carried()) {
 		done := make(chan struct{})
 		go func() {
 			startTunnels(serverURL, token, []TunnelBinding{binding}, insecureTLS, false, false, false)
@@ -172,7 +172,7 @@ func interactiveMode() {
 
 	// RDP resources launch the native RDP client on the tunnel once ready; the
 	// tunnel keeps running in the background until Ctrl+C.
-	if isRDPProtocol(selected.Protocol) {
+	if isRDPProtocol(selected.carried()) {
 		done := make(chan struct{})
 		go func() {
 			startTunnels(serverURL, token, []TunnelBinding{binding}, insecureTLS, false, false, false)

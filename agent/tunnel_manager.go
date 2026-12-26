@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -15,6 +16,9 @@ import (
 	"syscall"
 	"time"
 )
+
+// errAccessRefused is the bastion's refusal of the resource itself.
+var errAccessRefused = errors.New("accès refusé")
 
 type tunnelRuntime struct {
 	binding     TunnelBinding
@@ -184,20 +188,20 @@ func (m *TunnelManager) setTunnelCredential(resourceID int, credential string) {
 // credential, so the tunnel keeps minting tickets after the (often very
 // short-lived) bootstrap token expires. Failure is never fatal: a Community
 // backend has no such route, and the caller simply falls back to the token.
-func (m *TunnelManager) ensureTunnelCredential(ctx context.Context, resourceID int) string {
+func (m *TunnelManager) ensureTunnelCredential(ctx context.Context, resourceID int) (string, error) {
 	if existing := m.tunnelCredential(resourceID); existing != "" {
-		return existing
+		return existing, nil
 	}
 	// Single-flight: the background exchange and the first connection race, and
 	// one credential per resource is enough.
 	m.credExchangeMu.Lock()
 	defer m.credExchangeMu.Unlock()
 	if existing := m.tunnelCredential(resourceID); existing != "" {
-		return existing
+		return existing, nil
 	}
 	token := m.currentToken()
 	if token == "" {
-		return ""
+		return "", nil
 	}
 	result, err := apiExchangeTunnelCredentialContext(ctx, m.serverURL, token, resourceID, m.insecureTLS)
 	if err != nil {
@@ -205,17 +209,18 @@ func (m *TunnelManager) ensureTunnelCredential(ctx context.Context, resourceID i
 		if ctx.Err() == nil {
 			logEvent("warn", "tunnel.credential.unavailable", map[string]interface{}{"resourceId": resourceID, "error": err.Error()})
 		}
-		return ""
+		return "", err
 	}
 	m.setTunnelCredential(resourceID, result.Credential)
 	logEvent("info", "tunnel.credential.obtained", map[string]interface{}{"resourceId": resourceID, "expiresAt": result.ExpiresAt, "ttlSeconds": result.TTLSeconds})
-	return result.Credential
+	return result.Credential, nil
 }
 
 // issueTicket mints a tunnel ticket, preferring the scoped credential and
 // falling back to the session token (refreshed from the keychain on 401).
 func (m *TunnelManager) issueTicket(ctx context.Context, resourceID int) (tunnelTicket, error) {
-	if credential := m.ensureTunnelCredential(ctx, resourceID); credential != "" {
+	credential, credentialErr := m.ensureTunnelCredential(ctx, resourceID)
+	if credential != "" {
 		ticket, err := apiIssueTunnelTicketWithCredentialContext(ctx, m.serverURL, credential, resourceID, m.insecureTLS)
 		if err == nil {
 			return ticket, nil
@@ -235,7 +240,16 @@ func (m *TunnelManager) issueTicket(ctx context.Context, resourceID int) (tunnel
 	if err != nil && strings.Contains(err.Error(), "HTTP 401") && m.refreshTokenFromSources() {
 		ticket, err = apiIssueTunnelTicketContext(ctx, m.serverURL, m.currentToken(), resourceID, m.insecureTLS)
 	}
+	// The ticket alone does not tell: a token without a session is refused too,
+	// and the next attempt may get the credential that this one lost.
+	if isForbidden(credentialErr) && isForbidden(err) {
+		return tunnelTicket{}, fmt.Errorf("%w : %w", errAccessRefused, err)
+	}
 	return ticket, err
+}
+
+func isForbidden(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "HTTP 403")
 }
 
 func (m *TunnelManager) Start(binding TunnelBinding) error {

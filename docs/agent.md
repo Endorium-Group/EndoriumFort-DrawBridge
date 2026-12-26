@@ -12,7 +12,13 @@ title: Agent tunnel
 
 ## Agent Tunnel
 
-For transparent TCP access through the bastion (HTTP, SSH, RDP, VNC, and other TCP protocols):
+For transparent TCP access through the bastion. The agent reaches the resources that open with it:
+
+- protocol `agent`, which carries SSH, RDP, VNC, HTTP(S) or another TCP protocol;
+- protocol `postgres`;
+- protocol `rdp`, unless its profile opens it in the browser.
+
+The other resources open in the console, and the bastion refuses them to the agent.
 
 ```bash
 # Authenticate
@@ -56,10 +62,10 @@ For transparent TCP access through the bastion (HTTP, SSH, RDP, VNC, and other T
 Quick protocol tests with the same tunnel primitive:
 
 ```bash
-# SSH over agent tunnel (local 2222 -> remote 22)
+# SSH over agent tunnel (local 2222 -> remote 22): a resource of protocol agent that carries ssh
 ./agent/endoriumfort-agent connect \
   --server http://bastion:8080 --token <your-token> \
-  --resource <ssh-resource-id> --local-port 2222
+  --resource <agent-resource-id> --local-port 2222
 ssh user@127.0.0.1 -p 2222
 
 # RDP over agent tunnel (local 3390 -> remote 3389)
@@ -83,7 +89,6 @@ Security note (agent tunnel hardening):
 - Ticket issuance also includes a server HMAC attestation (`serverAttestation`) that must be echoed in `X-EndoriumFort-Tunnel-Attestation`.
 - Backend rotates real in-memory signing secrets and verifies the attestation against current/previous secret windows.
 - Backend enforces signature freshness window (`max skew`) to block delayed/replayed handshake frames.
-- Backend now caches handshake nonces per ticket for a short TTL to reject duplicate nonce reuse attempts.
 - Backend accepts only active key IDs (current plus short grace window) to support safe key rotation without breaking active clients.
 - Tunnel ticket issuance is rate-limited per user to reduce abuse/bruteforce pressure.
 - Agent transport policy is strict by default: HTTPS/WSS required. CLI and interactive commands retain explicit lab overrides; browser deep-links always require HTTPS with certificate validation.
@@ -92,7 +97,7 @@ Security note (agent tunnel hardening):
 - Removing or stopping a tunnel cancels pending ticket requests, WebSocket handshakes and retry waits, closes active connections, and waits for connection workers to finish before releasing the tunnel entry. An occupied local port is reported immediately when starting a tunnel.
 - Agent API requests (health, login, resources and tunnel tickets) have a 30-second total timeout, including response body reads, and 10-second connection/TLS/header deadlines. Responses are capped at 64 KiB (8 MiB for resource lists, 4 KiB for error bodies); oversized or malformed JSON responses are rejected. These request deadlines do not limit the lifetime of established tunnels.
 - Agent tracks per-tunnel health and traffic counters (`TX` / `RX` bytes), visible in `list`/`stats` manage commands and in `--tui` mode.
-- Agent retries WebSocket establishment with exponential backoff + jitter for better resilience during transient network/backend failures.
+- Agent retries WebSocket establishment with exponential backoff + jitter for better resilience during transient network/backend failures. It does not try again a connection that the bastion refuses (403) or limits (429): the log says why.
 - Agent can refresh a token on auth failures only when its saved server binding, or `EF_TOKEN_SERVER` for `EF_TOKEN`, matches the tunnel server.
 - Token storage uses current-user Windows DPAPI encryption on Windows, and strict file permissions (mode `600`) on Linux and macOS.
 - macOS keychain: the token is handed to `security` on its standard input (`security -i`), never on its command line where `ps` would show it. The item's access list holds only `/usr/bin/security`, so another application gets an access prompt instead of reading it silently; an item saved by an older version (open access list, `-A`) is replaced at the next login. Binding the item to the agent's own binary needs a signed, stable binary (not done yet).
@@ -103,7 +108,7 @@ Security note (agent tunnel hardening):
 
 ### Shared machines (RDS, Citrix, jump servers)
 
-A tunnel, and the `drive` proxy, listen on `127.0.0.1` without local authentication. On a machine where several people are logged in at once, **another local user can connect to your open tunnel** for as long as it is open, and so can a web page in a browser on that machine for a tunnel to a web resource (the `drive` proxy refuses web pages and foreign `Host` headers). What protects you: the tunnel lives only as long as the agent, the local port is random for deep links, and the bastion records the session under your name.
+A tunnel, and the `drive` proxy, listen on `127.0.0.1` without local authentication. On a machine where several people are logged in at once, **another local user can connect to your open tunnel** for as long as it is open, and so can a web page in a browser on that machine for a tunnel to a web resource (the `drive` proxy refuses web pages and foreign `Host` headers). What protects you: the tunnel lives only as long as the agent, the local port is random for deep links, and the bastion journals each connection under your name (the connection, not its content).
 
 On a shared machine, close tunnels as soon as you are done, and prefer the bastion's browser access (web SSH, isolated browser, browser RDP). An authenticated local transport (Unix socket / named pipe, or a per-tunnel secret) is tracked as a follow-up.
 

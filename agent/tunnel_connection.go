@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -52,7 +53,7 @@ func handleTunnelConnection(tcpConn net.Conn, manager *TunnelManager, rt *tunnel
 			err = ticketErr
 			rt.stats.state.Store("degraded")
 			rt.stats.lastError.Store(ticketErr.Error())
-			if strings.Contains(ticketErr.Error(), "HTTP 429") {
+			if errors.Is(ticketErr, errAccessRefused) || strings.Contains(ticketErr.Error(), "HTTP 429") {
 				break
 			}
 		} else {
@@ -90,7 +91,8 @@ func handleTunnelConnection(tcpConn net.Conn, manager *TunnelManager, rt *tunnel
 				rawConn = conn
 				return conn, nil
 			}
-			wsConn, _, err = dialer.DialContext(rt.ctx, wsURL, headers)
+			var resp *http.Response
+			wsConn, resp, err = dialer.DialContext(rt.ctx, wsURL, headers)
 			if rawConn != nil {
 				if err != nil {
 					rt.release(rawConn)
@@ -104,8 +106,15 @@ func handleTunnelConnection(tcpConn net.Conn, manager *TunnelManager, rt *tunnel
 				rt.stats.lastError.Store("")
 				break
 			}
+			if errors.Is(err, websocket.ErrBadHandshake) {
+				reason, _ := readAPIResponse(resp.Body, apiErrorLimit)
+				err = fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(reason)))
+			}
 			rt.stats.state.Store("degraded")
 			rt.stats.lastError.Store(err.Error())
+			if isForbidden(err) {
+				break
+			}
 		}
 
 		if attempt < attempts {
