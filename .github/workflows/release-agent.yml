@@ -162,15 +162,25 @@ jobs:
         run: |
           Get-ChildItem release | Format-Table Name, Length
           $msi = (Get-ChildItem release\*.msi).FullName
-          $db = (New-Object -ComObject WindowsInstaller.Installer).OpenDatabase($msi, 0)
-          foreach ($query in "SELECT ``Property``,``Value`` FROM ``Property``", "SELECT ``Dialog_``,``Control``,``Text`` FROM ``Control`` WHERE ``Type``='ScrollableText'", "SELECT ``Key``,``Name``,``Value`` FROM ``Registry``") {
-            "== $query"
-            $view = $db.OpenView($query); $view.Execute()
-            while ($record = $view.Fetch()) {
-              (1..$record.FieldCount | ForEach-Object { $t = $record.StringData($_); $t.Substring(0, [Math]::Min(400, $t.Length)) }) -join " | "
-            }
-            $view.Close()
+          function Call($object, $name, $kind, $arguments) { [System.__ComObject].InvokeMember($name, $kind, $null, $object, $arguments) }
+          $db = Call (New-Object -ComObject WindowsInstaller.Installer) OpenDatabase InvokeMethod @($msi, 0)
+          $wanted = [ordered]@{
+            "SELECT ``UpgradeCode``,``VersionMin``,``VersionMax``,``Attributes``,``ActionProperty`` FROM ``Upgrade``" = 5
+            "SELECT ``Dialog_``,``Control``,``Text`` FROM ``Control`` WHERE ``Type``='ScrollableText'" = 3
+            "SELECT ``Property``,``Value`` FROM ``Property``" = 2
+            "SELECT ``Key``,``Name``,``Value`` FROM ``Registry``" = 3
           }
+          foreach ($query in $wanted.Keys) {
+            "== $query"
+            $view = Call $db OpenView InvokeMethod @($query)
+            Call $view Execute InvokeMethod $null | Out-Null
+            while ($record = Call $view Fetch InvokeMethod $null) {
+              (1..$wanted[$query] | ForEach-Object { $t = [string](Call $record StringData GetProperty @($_)); $t.Substring(0, [Math]::Min(300, $t.Length)) }) -join " | "
+            }
+            Call $view Close InvokeMethod $null | Out-Null
+          }
+          [void][Runtime.InteropServices.Marshal]::ReleaseComObject($db)
+          Remove-Variable db, view, record -ErrorAction SilentlyContinue; [GC]::Collect(); [GC]::WaitForPendingFinalizers()
           $p = Start-Process msiexec -ArgumentList "/i", "`"$msi`"", "/qn", "/l*v", "install.log" -Wait -PassThru
           "install: $($p.ExitCode)"
           if ($p.ExitCode) { Get-Content install.log -Tail 60; exit 1 }
@@ -205,8 +215,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - arch: amd64
-            runner: macos-15-intel
           - arch: arm64
             runner: macos-15
     runs-on: ${{ matrix.runner }}
