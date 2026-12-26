@@ -25,6 +25,9 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+    outputs: # by id, since another job of the run could replace an artifact under the same name
+      files: ${{ steps.files.outputs.artifact-id }}
+      apt: ${{ steps.apt.outputs.artifact-id }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -112,6 +115,7 @@ jobs:
           HTML
 
       - name: Keep the files for the other jobs
+        id: files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux
@@ -119,6 +123,7 @@ jobs:
           if-no-files-found: error
 
       - name: Keep the APT repository for the job that signs it
+        id: apt
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: apt
@@ -143,9 +148,13 @@ jobs:
         run: dotnet tool install --global wix --version 5.0.2 # the version build-msi.ps1 asks for
 
       - name: Download the agent
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download $env:GITHUB_RUN_ID --name linux --dir bin
+          ID: ${{ needs.linux.outputs.files }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > bin.zip
+          unzip -q bin.zip -d bin
 
       - name: Build MSI installer
         run: .\agent\packaging\windows\build-msi.ps1 -BinaryPath bin\endoriumfort-agent-windows-amd64.exe -OutputDir release
@@ -162,25 +171,6 @@ jobs:
         run: |
           Get-ChildItem release | Format-Table Name, Length
           $msi = (Get-ChildItem release\*.msi).FullName
-          function Call($object, $name, $kind, $arguments) { [System.__ComObject].InvokeMember($name, $kind, $null, $object, $arguments) }
-          $db = Call (New-Object -ComObject WindowsInstaller.Installer) OpenDatabase InvokeMethod @($msi, 0)
-          $wanted = [ordered]@{
-            "SELECT ``UpgradeCode``,``VersionMin``,``VersionMax``,``Attributes``,``ActionProperty`` FROM ``Upgrade``" = 5
-            "SELECT ``Dialog_``,``Control``,``Text`` FROM ``Control`` WHERE ``Type``='ScrollableText'" = 3
-            "SELECT ``Property``,``Value`` FROM ``Property``" = 2
-            "SELECT ``Key``,``Name``,``Value`` FROM ``Registry``" = 3
-          }
-          foreach ($query in $wanted.Keys) {
-            "== $query"
-            $view = Call $db OpenView InvokeMethod @($query)
-            Call $view Execute InvokeMethod $null | Out-Null
-            while ($record = Call $view Fetch InvokeMethod $null) {
-              (1..$wanted[$query] | ForEach-Object { $t = [string](Call $record StringData GetProperty @($_)); $t.Substring(0, [Math]::Min(300, $t.Length)) }) -join " | "
-            }
-            Call $view Close InvokeMethod $null | Out-Null
-          }
-          [void][Runtime.InteropServices.Marshal]::ReleaseComObject($db)
-          Remove-Variable db, view, record -ErrorAction SilentlyContinue; [GC]::Collect(); [GC]::WaitForPendingFinalizers()
           $p = Start-Process msiexec -ArgumentList "/i", "`"$msi`"", "/qn", "/l*v", "install.log" -Wait -PassThru
           "install: $($p.ExitCode)"
           if ($p.ExitCode) { Get-Content install.log -Tail 60; exit 1 }
@@ -236,8 +226,10 @@ jobs:
       - name: Download the agent
         env:
           GH_TOKEN: ${{ github.token }}
+          ID: ${{ needs.linux.outputs.files }}
         run: |
-          gh run download "$GITHUB_RUN_ID" --name linux --dir bin
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > bin.zip
+          unzip -q bin.zip -d bin
           chmod +x "bin/endoriumfort-agent-darwin-$ARCH"
 
       - name: Build PKG installer (FreeRDP bundled)
@@ -277,12 +269,15 @@ jobs:
     permissions:
       actions: read # the files of the linux job
     outputs:
-      signed: ${{ steps.sign.outputs.signed }}
+      signed: ${{ steps.keep.outputs.artifact-id }}
     steps:
       - name: Download the repository
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name apt --dir apt
+          ID: ${{ needs.linux.outputs.apt }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > apt.zip
+          unzip -q apt.zip -d apt
 
       - name: Sign the metadata
         id: sign
@@ -308,6 +303,7 @@ jobs:
           echo signed=true >> "$GITHUB_OUTPUT"
 
       - name: Keep the signed repository for the job that publishes
+        id: keep
         if: ${{ steps.sign.outputs.signed }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -343,7 +339,11 @@ jobs:
 
       - name: Download the signed APT repository
         if: ${{ needs.apt.outputs.signed }}
-        run: gh run download "$GITHUB_RUN_ID" --name apt-signed --dir apt
+        env:
+          ID: ${{ needs.apt.outputs.signed }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > apt.zip
+          unzip -q apt.zip -d apt
 
       - name: Publish APT repository to gh-pages
         if: ${{ needs.apt.outputs.signed }}
@@ -398,3 +398,11 @@ jobs:
             --title "EndoriumFort DrawBridge $GITHUB_REF_NAME" --notes "$NOTES" --generate-notes
           find release -type f | sort
           cat release/*/checksums-*.txt | sort -k2
+          find apt -type f | sort || true
+          sudo apt-get install -y -qq msitools > /dev/null
+          for table in Upgrade Property Registry LaunchCondition Environment; do
+            echo "== $table"
+            msiinfo export release/windows/*.msi "$table" | cut -c1-300
+          done
+          echo "== licence"
+          msiinfo export release/windows/*.msi Control | grep -a ScrollableText | cut -c1-600
