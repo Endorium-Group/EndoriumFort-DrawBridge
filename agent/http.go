@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -152,18 +153,47 @@ func apiHealth(ctx context.Context, serverURL string, insecureTLS bool) (string,
 	return result.Version, err
 }
 
-func apiLogin(serverURL, user, password string, insecureTLS bool) (string, string, error) {
-	return apiLoginContext(context.Background(), serverURL, user, password, insecureTLS)
+// apiLogin signs in with the password and, when code is not empty, the code of
+// the authenticator app. It returns errCodeWanted when one is missing.
+func apiLogin(serverURL, user, password, code string, insecureTLS bool) (string, string, error) {
+	return apiLoginContext(context.Background(), serverURL, user, password, code, insecureTLS)
 }
 
-func apiLoginContext(ctx context.Context, serverURL, user, password string, insecureTLS bool) (string, string, error) {
-	body, _ := json.Marshal(map[string]string{"user": user, "password": password})
+func apiLoginContext(ctx context.Context, serverURL, user, password, code string, insecureTLS bool) (string, string, error) {
+	fields := map[string]string{"user": user, "password": password}
+	if code != "" {
+		fields["totpCode"] = code
+	}
+	body, _ := json.Marshal(fields)
 	var result struct {
-		Token string `json:"token"`
-		Role  string `json:"role"`
+		Token      string   `json:"token"`
+		Role       string   `json:"role"`
+		Status     string   `json:"status"`
+		MFAMethods []string `json:"mfaMethods"`
+		Bootstrap  struct {
+			Required bool `json:"required"`
+		} `json:"bootstrap"`
 	}
 	if err := requestAPIJSON(ctx, http.MethodPost, serverURL+"/api/auth/login", "", body, insecureTLS, apiResponseLimit, &result); err != nil {
+		// At an IP address or a short name, a server answers this for an account
+		// that has a passkey. Some versions do even when a code would be enough.
+		if strings.Contains(err.Error(), "WebAuthn requires a valid domain") {
+			if code == "" {
+				return "", "", errCodeWanted
+			}
+			return "", "", errCodeOrPasskey
+		}
 		return "", "", err
+	}
+	if result.Status == "mfa_required" {
+		if slices.Contains(result.MFAMethods, "totp") {
+			return "", "", errCodeWanted
+		}
+		return "", "", errPasskeyOnly
+	}
+	// Until the account is complete, the token opens nothing else.
+	if result.Bootstrap.Required {
+		return "", "", errSetupWanted
 	}
 	if strings.TrimSpace(result.Token) == "" {
 		return "", "", fmt.Errorf("token de connexion manquant")

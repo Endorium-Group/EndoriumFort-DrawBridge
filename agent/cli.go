@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -54,6 +56,11 @@ Exemples CLI:
 	endoriumfort-agent drive   --server https://bastion --resource 5 [--letter Z] [--no-mount]
 	endoriumfort-agent open-link "endoriumfort://connect?server=https%3A%2F%2Fbastion&resource=3&local-port=8888"
 	endoriumfort-agent open-link "endoriumfort://connect?server=https%3A%2F%2Fbastion&resource=3&protocol=ssh&ssh-user=root"
+
+Second facteur:
+	login et le mode interactif demandent le code de l'application
+	d'authentification quand le compte en a une.
+	EF_TOTP_CODE=<code>  Donne ce code sans question, pour un script
 
 Sessions SSH:
 	Pour une ressource de protocole agent qui transporte ssh, l'agent ouvre
@@ -134,7 +141,17 @@ func cmdLogin(args []string) {
 		warnTLSBypass()
 	}
 
-	token, role, err := apiLogin(strings.TrimRight(*server, "/"), *user, *password, *insecure)
+	stdin := bufio.NewReader(os.Stdin)
+	token, role, err := signIn(strings.TrimRight(*server, "/"), *user, *password, *insecure, func(refused bool) (string, error) {
+		if refused {
+			fmt.Println("  Code refusé : attendez le suivant.")
+		}
+		fmt.Printf("  %s: ", codeLabel)
+		return stdin.ReadString('\n')
+	})
+	if errors.Is(err, errNoCode) {
+		err = fmt.Errorf("%w. Pour un script, donnez le code dans EF_TOTP_CODE", err)
+	}
 	if err != nil {
 		log.Fatalf("Échec de connexion: %v", err)
 	}

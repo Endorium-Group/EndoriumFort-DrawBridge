@@ -168,7 +168,7 @@ func TestCredentialRequestsNeverFollowRedirects(t *testing.T) {
 	http.DefaultClient = source.Client()
 	t.Cleanup(func() { http.DefaultClient = previousClient })
 	for _, insecure := range []bool{false, true} {
-		if _, _, err := apiLogin(source.URL, "fake-user", "fake-password", insecure); err == nil {
+		if _, _, err := apiLogin(source.URL, "fake-user", "fake-password", "", insecure); err == nil {
 			t.Fatal("login accepted redirect")
 		}
 		if _, err := apiListResources(source.URL, "fake-token", insecure); err == nil {

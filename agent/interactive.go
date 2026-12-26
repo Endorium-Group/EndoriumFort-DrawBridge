@@ -15,6 +15,8 @@ import (
 	"golang.org/x/term"
 )
 
+const closeLabel = "Entrée pour fermer"
+
 func interactiveMode() {
 	reader := bufio.NewReader(os.Stdin)
 	insecureTLS := envBool("EF_INSECURE_TLS")
@@ -25,14 +27,14 @@ func interactiveMode() {
 	serverURL := promptWithDefault(reader, "Adresse du serveur EndoriumFort", "http://localhost:8080")
 	serverURL = strings.TrimRight(serverURL, "/")
 	if err := enforceTransportSecurity(serverURL, insecureTLS, allowInsecureHTTP); err != nil {
-		log.Fatalf("  %v", err)
+		stop(reader, "  %v", err)
 	}
 
 	fmt.Printf("\n  Vérification du serveur... ")
 	ver, err := apiHealth(context.Background(), serverURL, insecureTLS)
 	if err != nil {
 		fmt.Printf("✗\n")
-		log.Fatalf("  Impossible de contacter le serveur: %v", err)
+		stop(reader, "  Impossible de contacter le serveur: %v", err)
 	}
 	fmt.Printf("✓ (v%s)\n\n", ver)
 
@@ -45,10 +47,18 @@ func interactiveMode() {
 	}
 
 	fmt.Printf("\n  Authentification... ")
-	token, role, err := apiLogin(serverURL, username, password, insecureTLS)
+	token, role, err := signIn(serverURL, username, password, insecureTLS, func(refused bool) (string, error) {
+		if refused {
+			fmt.Print("✗ (code refusé : attendez le suivant)")
+		}
+		fmt.Printf("\n  %s: ", codeLabel)
+		code, err := reader.ReadString('\n')
+		fmt.Printf("  Vérification... ")
+		return code, err
+	})
 	if err != nil {
 		fmt.Printf("✗\n")
-		log.Fatalf("  Échec: %v", err)
+		stop(reader, "  Échec: %v", err)
 	}
 	fmt.Printf("✓\n")
 	fmt.Printf("  Connecté en tant que %s (rôle: %s)\n\n", username, role)
@@ -57,13 +67,14 @@ func interactiveMode() {
 	resources, err := apiListResources(serverURL, token, insecureTLS)
 	if err != nil {
 		fmt.Printf("✗\n")
-		log.Fatalf("  Échec: %v", err)
+		stop(reader, "  Échec: %v", err)
 	}
 	fmt.Printf("✓\n\n")
 
 	if len(resources) == 0 {
 		fmt.Println("  Aucune ressource disponible.")
 		fmt.Println("  Contactez votre administrateur pour obtenir des accès.")
+		prompt(reader, closeLabel)
 		return
 	}
 
@@ -97,7 +108,7 @@ func interactiveMode() {
 	portStr := promptWithDefault(reader, "Port local", strconv.Itoa(defaultPort))
 	localPort, err := strconv.Atoi(portStr)
 	if err != nil || localPort < 1 || localPort > 65535 {
-		log.Fatalf("  Port invalide: %s", portStr)
+		stop(reader, "  Port invalide: %s", portStr)
 	}
 
 	fmt.Println()
@@ -196,6 +207,14 @@ func interactiveMode() {
 	startTunnels(serverURL, token, []TunnelBinding{binding}, insecureTLS, false, false, false)
 }
 
+// stop keeps the message on screen: the window opened by the Start menu or by
+// the graphical agent closes with the process.
+func stop(reader *bufio.Reader, format string, args ...any) {
+	log.Printf(format, args...)
+	prompt(reader, closeLabel)
+	os.Exit(1)
+}
+
 func printBanner() {
 	fmt.Println()
 	fmt.Println("  ╔══════════════════════════════════════════════╗")
@@ -227,7 +246,7 @@ func promptPasswordBytes(reader *bufio.Reader, label string) []byte {
 		pwBytes, err := term.ReadPassword(int(syscall.Stdin))
 		fmt.Println()
 		if err != nil {
-			log.Fatalf("Erreur de lecture du mot de passe: %v", err)
+			stop(reader, "  Erreur de lecture du mot de passe: %v", err)
 		}
 		trimmed := strings.TrimSpace(string(pwBytes))
 		zeroBytes(pwBytes)
