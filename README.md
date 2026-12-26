@@ -95,8 +95,9 @@ nothing else. Without them, it is not published:
 
 To publish it later for the same release, add the secrets, then within 30 days start
 only the job *Sign the APT repository* of that run again: *Re-run all jobs* would build
-other files. GitHub Pages must serve the `gh-pages` branch, which the first signed release creates.
-The `.msi` and the `.pkg` are not signed yet. User guide: [`docs/agent.md`](docs/agent.md).
+other files. GitHub Pages must serve the `gh-pages` branch, which the first signed
+release creates. The `.msi` and the `.pkg` are not signed yet. User guide:
+[`docs/agent.md`](docs/agent.md).
 
 ## License
 

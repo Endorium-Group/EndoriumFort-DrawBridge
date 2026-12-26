@@ -6,13 +6,12 @@ name: Release Agent
 on:
   push:
     tags: ['v*']
-    branches: [sohukia/end-289-build-without-keys]
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: release-trial-${{ github.run_id }}
+  group: release
   queue: max
 
 jobs:
@@ -33,11 +32,11 @@ jobs:
           persist-credentials: false
 
       - name: Check that the tag is on main
-        if: ${{ github.ref_type == 'tag' }}
+        if: ${{ github.event_name == 'push' }}
         run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
 
       - name: Tag must match agent/VERSION
-        if: ${{ github.ref_type == 'tag' }}
+        if: ${{ github.event_name == 'push' }}
         run: |
           expected="v$(tr -d '[:space:]' < agent/VERSION)"
           if [ "$GITHUB_REF_NAME" != "$expected" ]; then
@@ -165,11 +164,6 @@ jobs:
           sha256sum -- "${files[@]}" | sed 's/ \*/  /' > checksums-sha256-windows.txt
           awk '{ print "release-list", FILENAME, $0 }' checksums-sha256-windows.txt
 
-      - name: Trial, check the installer as the README says
-        run: |
-          Get-FileHash release\*.msi | Format-List Algorithm, Hash
-          Get-Content release\checksums-sha256-windows.txt
-
       - name: Keep the installer for the job that publishes
         id: files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -183,7 +177,7 @@ jobs:
   macos:
     name: macOS installer
     needs: linux
-    if: ${{ vars.RELEASE_MACOS == 'true' || github.ref_type == 'branch' }}
+    if: ${{ vars.RELEASE_MACOS == 'true' }}
     runs-on: macos-15
     timeout-minutes: 45
     permissions:
@@ -222,12 +216,6 @@ jobs:
           shasum -a 256 -- * > checksums-sha256-macos.txt
           awk '{ print "release-list", FILENAME, $0 }' checksums-sha256-macos.txt
 
-      - name: Trial, check the installer as the README says, then install it
-        run: |
-          (cd release && shasum -a 256 --check --ignore-missing checksums-sha256-macos.txt)
-          sudo installer -pkg release/*.pkg -target /
-          /usr/local/bin/endoriumfort-agent --version
-
       - name: Keep the installer for the job that publishes
         id: files
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -239,8 +227,10 @@ jobs:
   apt:
     name: Sign the APT repository
     needs: linux
+    if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment: release # holds the only signing key
     permissions:
       actions: read # the files of the linux job
     outputs:
@@ -254,23 +244,13 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > apt.zip
           unzip -q apt.zip -d apt
 
-      - name: Trial, make a throwaway key with a passphrase
-        id: trial
-        run: |
-          GNUPGHOME="$(mktemp -d)"
-          export GNUPGHOME
-          gpg --batch --pinentry-mode loopback --passphrase 'essai avec des espaces' \
-            --quick-generate-key 'Trial <trial@example.invalid>' ed25519 sign 1d
-          key="$(gpg --batch --pinentry-mode loopback --passphrase 'essai avec des espaces' --armor --export-secret-keys | base64 -w0)"
-          echo "key=$key" >> "$GITHUB_OUTPUT"
-
       - name: Sign the metadata
         id: sign
         shell: bash # with pipefail
         working-directory: apt
         env:
-          KEY: ${{ steps.trial.outputs.key }}
-          PASSPHRASE: essai avec des espaces
+          KEY: ${{ secrets.APT_GPG_PRIVATE_KEY_BASE64 }}
+          PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
         run: |
           if [ -z "$KEY" ]; then
             echo "::warning::The environment release has no APT key: the APT repository is not published."
@@ -300,27 +280,16 @@ jobs:
     name: Publish
     needs: [linux, windows, macos, apt]
     # A skipped macos job must not skip this one.
-    if: ${{ !failure() && !cancelled() }}
+    if: ${{ github.event_name == 'push' && !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       actions: read # the files of the other jobs
-      contents: read
+      contents: write # the release and the gh-pages branch
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - name: Trial, show what would be published
-        run: |
-          mkdir "$RUNNER_TEMP/bin"
-          cat > "$RUNNER_TEMP/bin/gh" <<'SH'
-          #!/bin/bash
-          [ "$1" = release ] || exec /usr/bin/gh "$@"
-          printf '[%s]\n' "$@"
-          SH
-          chmod +x "$RUNNER_TEMP/bin/gh"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-
       - name: Download the signed APT repository
         if: ${{ needs.apt.outputs.signed }}
         env:
@@ -329,20 +298,15 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > apt.zip
           unzip -q apt.zip -d apt
 
-      - name: Trial, install the agent from the signed repository instead of publishing it
+      - name: Publish APT repository to gh-pages
         if: ${{ needs.apt.outputs.signed }}
-        run: |
-          find apt -type f | sort
-          sudo install -D -m 0644 apt/public.key /etc/apt/keyrings/endoriumfort-archive-keyring.asc
-          sudo cp -r apt /srv/apt
-          (cd /srv && nohup python3 -m http.server 8099 --bind 127.0.0.1 > /dev/null 2>&1 &)
-          sleep 2
-          echo "deb [signed-by=/etc/apt/keyrings/endoriumfort-archive-keyring.asc] http://127.0.0.1:8099/apt stable main" |
-            sudo tee /etc/apt/sources.list.d/endoriumfort.list
-          sudo apt-get update
-          sudo apt-get install -y endoriumfort-agent
-          apt-cache policy endoriumfort-agent
-          endoriumfort-agent --version
+        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
+        with:
+          github_token: ${{ github.token }}
+          publish_branch: gh-pages
+          publish_dir: apt
+          destination_dir: apt
+          keep_files: true
 
       # gh keeps the release a draft until it has every file.
       - name: Create GitHub Release
@@ -368,14 +332,3 @@ jobs:
           done
           gh release create "$GITHUB_REF_NAME" files-*/* --verify-tag \
             --title "EndoriumFort agent $GITHUB_REF_NAME" --notes "$NOTES" --generate-notes
-          find files-* -type f | sort
-          cat files-*/checksums-*.txt | sort -k2
-
-      - name: Trial, check the files as the README says
-        run: |
-          for list in files-*/checksums-*.txt; do
-            (cd "${list%/*}" && sha256sum --check --ignore-missing "${list##*/}")
-          done
-          unlisted="$(comm -23 <(find files-* -type f ! -name 'checksums-*' -printf '%f\n' | sort) <(cat files-*/checksums-*.txt | awk '{ print $2 }' | sort))"
-          echo "not in a list: ${unlisted:-none}"
-          [ -z "$unlisted" ]
