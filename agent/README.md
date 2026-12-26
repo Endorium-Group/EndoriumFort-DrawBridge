@@ -26,6 +26,7 @@ Do not build `main.go` on its own: implementations are split across files in the
 | `models.go`             | Resources and tunnel specifications shared across commands             |
 | `logging.go`            | Log files and structured events                                        |
 | `http.go`               | Bounded API requests and health/login/resource endpoints               |
+| `login.go`              | Sign-in with a second factor, shared by `login` and the interactive mode |
 | `credentials*.go`       | Server-bound credentials and platform-specific storage                 |
 | `transport_security.go` | Transport policy, lab overrides and memory clearing                    |
 | `tunnel_manager.go`     | Listener lifecycle, connection tracking, shutdown and statistics       |

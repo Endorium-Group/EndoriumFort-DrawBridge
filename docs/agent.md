@@ -59,6 +59,8 @@ The other resources open in the console, and the bastion refuses them to the age
 # Browse http://127.0.0.1:8888 — traffic tunneled through bastion
 ```
 
+`login` and the interactive mode ask for the code of your authenticator app when your account has one; a script gives it in `EF_TOTP_CODE`. The agent does not read passkeys: with an account that has nothing else, open the resource from the console, which starts the agent. The first sign-in of an account (new password, second factor) also takes place in the console.
+
 Quick protocol tests with the same tunnel primitive:
 
 ```bash
