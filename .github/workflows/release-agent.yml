@@ -88,6 +88,8 @@ jobs:
         env:
           PAGES: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -yqq --no-install-recommends apt-utils
           packages=dists/stable/main/binary-amd64
           mkdir -p "dist/apt/$packages"
           cp release/*_amd64.deb "dist/apt/$packages/"

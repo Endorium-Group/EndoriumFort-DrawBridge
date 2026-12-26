@@ -50,13 +50,13 @@ Versions are the agent's own: a tag `v<agent/VERSION>` (e.g. `v1.2.4`), checked
 by `release-agent.yml`, independent of the bastion's versions. A tag builds and
 publishes:
 
-- the agent binaries (Linux amd64/arm64, Windows amd64, macOS Intel/Apple Silicon) with `checksums-sha256.txt` and a CycloneDX SBOM (signatures are made locally, not in CI);
-- `.deb`/`.rpm`, plus an APT repository on the `gh-pages` branch (`/apt`);
-- `.pkg` (macOS, FreeRDP bundled) and `.msi` (Windows), notarized and signed when the secrets below are set.
+- the agent binaries (Linux amd64/arm64, Windows amd64, macOS Intel/Apple Silicon) and a CycloneDX SBOM;
+- `.deb`/`.rpm`, plus a signed APT repository on the `gh-pages` branch (`/apt`);
+- `.msi` (Windows), and `.pkg` (macOS, FreeRDP bundled) when the repository variable `RELEASE_MACOS` is `true`.
 
-Each group of files has its own SHA-256 list: `checksums-sha256.txt` (binaries),
-`checksums-sha256-linux-packages.txt`, `checksums-sha256-<arch>.txt` (macOS) and
-`checksums-sha256-windows.txt`.
+Every file is in a SHA-256 list: `checksums-sha256.txt`, or
+`checksums-sha256-windows.txt` and `checksums-sha256-<arch>.txt` for the Windows and
+macOS installers. The lists are signed on a maintainer's machine, not in CI.
 
 ### Verify a release
 
@@ -75,19 +75,21 @@ public Sigstore log. The signature is added shortly after the release is publish
 
 ### Build and signing
 
-Pull requests are checked by `ci.yml` on GitHub-hosted runners; the installers are built only on `v*` tags, by `release-agent.yml`.
+Pull requests are checked by `ci.yml` on GitHub-hosted runners; the installers are
+built on `v*` tags, by `release-agent.yml`. Started by hand (Actions › Release Agent ›
+Run workflow), it builds them without publishing anything.
 
-Repository secrets (Settings › Secrets and variables › Actions). Signing and
-notarization steps are skipped while they are missing:
+The jobs that build have no secret and cannot write to the repository. The APT
+repository is signed in a job of its own, the only one that reads the secrets of the
+environment `release` (Settings › Environments). Without them, it is not published:
 
 | Secret | Used for |
 | ------ | -------- |
-| `APT_GPG_PRIVATE_KEY_BASE64`, `APT_GPG_PASSPHRASE`, `APT_GPG_KEY_ID` | signing the APT repository |
-| `APPLE_NOTARY_APPLE_ID`, `APPLE_NOTARY_TEAM_ID`, `APPLE_NOTARY_PASSWORD` | notarizing the `.pkg` |
-| `WINDOWS_SIGN_PFX_BASE64`, `WINDOWS_SIGN_PFX_PASSWORD` | signing the `.msi` |
+| `APT_GPG_PRIVATE_KEY_BASE64` | the key that signs the APT repository (`gpg --armor --export-secret-keys <key> \| base64`) |
+| `APT_GPG_PASSPHRASE` | its passphrase, if it has one |
 
-GitHub Pages must serve the `gh-pages` branch for the APT repository. User
-guide: [`docs/agent.md`](docs/agent.md).
+GitHub Pages must serve the `gh-pages` branch for the APT repository. The `.msi` and
+the `.pkg` are not signed yet. User guide: [`docs/agent.md`](docs/agent.md).
 
 ## License
 
