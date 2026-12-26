@@ -148,13 +148,12 @@ jobs:
         run: dotnet tool install --global wix --version 5.0.2 # the version build-msi.ps1 asks for
 
       - name: Download the agent
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           ID: ${{ needs.linux.outputs.files }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ID/zip" > bin.zip
-          unzip -q bin.zip -d bin
+          gh api "repos/$env:GITHUB_REPOSITORY/actions/artifacts/$env:ID/zip" > bin.zip
+          Expand-Archive bin.zip bin
 
       - name: Build MSI installer
         run: .\agent\packaging\windows\build-msi.ps1 -BinaryPath bin\endoriumfort-agent-windows-amd64.exe -OutputDir release
