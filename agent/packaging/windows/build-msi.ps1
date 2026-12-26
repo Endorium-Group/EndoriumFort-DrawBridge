@@ -82,7 +82,9 @@ function Convert-ImageToBmp {
     [Parameter(Mandatory = $true)][string]$SourcePath,
     [Parameter(Mandatory = $true)][string]$DestinationPath,
     [Parameter(Mandatory = $true)][int]$Width,
-    [Parameter(Mandatory = $true)][int]$Height
+    [Parameter(Mandatory = $true)][int]$Height,
+    [int]$ArtX = 0,
+    [int]$ArtWidth = $Width
   )
 
   Add-Type -AssemblyName System.Drawing
@@ -98,13 +100,13 @@ function Convert-ImageToBmp {
         $graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
         $graphics.Clear([System.Drawing.Color]::White)
 
-        $scaleX = [double]$Width / [double]$src.Width
+        $scaleX = [double]$ArtWidth / [double]$src.Width
         $scaleY = [double]$Height / [double]$src.Height
         $scale = [Math]::Min($scaleX, $scaleY)
 
         $drawWidth = [int][Math]::Round($src.Width * $scale)
         $drawHeight = [int][Math]::Round($src.Height * $scale)
-        $offsetX = [int][Math]::Floor(($Width - $drawWidth) / 2)
+        $offsetX = $ArtX + [int][Math]::Floor(($ArtWidth - $drawWidth) / 2)
         $offsetY = [int][Math]::Floor(($Height - $drawHeight) / 2)
 
         $graphics.DrawImage($src, $offsetX, $offsetY, $drawWidth, $drawHeight)
@@ -164,8 +166,9 @@ try {
 
     $bannerBmp = Join-Path $work "installer-banner.bmp"
     $dialogBmp = Join-Path $work "installer-dialog.bmp"
-    Convert-ImageToBmp -SourcePath $BannerPath -DestinationPath $bannerBmp -Width 493 -Height 58
-    Convert-ImageToBmp -SourcePath $BannerPath -DestinationPath $dialogBmp -Width 493 -Height 312
+    # WixUI writes its text over the rest of each picture.
+    Convert-ImageToBmp -SourcePath $BannerPath -DestinationPath $bannerBmp -Width 493 -Height 58 -ArtX 269 -ArtWidth 224
+    Convert-ImageToBmp -SourcePath $logoIconPng -DestinationPath $dialogBmp -Width 493 -Height 312 -ArtWidth 164
 
     # Without WixUILicenseRtf, WixUI asks to accept a placeholder text. The lines of a
     # paragraph are joined, since its box is narrower than the file.
