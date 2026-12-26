@@ -154,7 +154,8 @@ jobs:
         shell: bash
         working-directory: release
         run: |
-          sha256sum -- *.msi | sed 's/ \*/  /' > checksums-sha256-windows.txt
+          files=(*) # before the list is one of them
+          sha256sum -- "${files[@]}" | sed 's/ \*/  /' > checksums-sha256-windows.txt
           awk '{ print "release-list", FILENAME, $0 }' checksums-sha256-windows.txt
 
       - name: Keep the installer for the job that publishes
@@ -212,7 +213,7 @@ jobs:
       - name: Write the checksums
         working-directory: release
         run: |
-          shasum -a 256 -- *.pkg > "checksums-sha256-$ARCH.txt"
+          shasum -a 256 -- * > "checksums-sha256-$ARCH.txt"
           awk '{ print "release-list", FILENAME, $0 }' "checksums-sha256-$ARCH.txt"
 
       - name: Keep the installer for the job that publishes

@@ -256,7 +256,7 @@ ${shortcutIconBlock}
   if (Test-Path $msiOut) {
     Remove-Item -Path $msiOut -Force
   }
-  & wix build $wxsPath -arch $wixArch -o $msiOut @wixBuildExtArgs
+  & wix build $wxsPath -arch $wixArch -o $msiOut -pdbtype none @wixBuildExtArgs
   if ($LASTEXITCODE -ne 0) {
     throw "wix build failed with exit code $LASTEXITCODE"
   }
