@@ -28,13 +28,18 @@ type Config struct {
 	RDPCertPolicy                   string `json:"rdp_cert_policy"`
 	RDPClipboard                    bool   `json:"rdp_clipboard"`
 	RDPDynamicResolution            bool   `json:"rdp_dynamic_resolution"`
+	RDPDrives                       string `json:"rdp_drives"`
 	DeepLinkConfirm                 bool   `json:"deeplink_confirm"`
 	// Servers accepted from a link once (normalized URLs, END-179).
 	DeepLinkTrustedServers []string `json:"deeplink_trusted_servers,omitempty"`
 	ServerTLSPin           string   `json:"server_tls_pin"`
 }
 
-var rdpCertPolicies = []string{"ignore", "tofu", "strict"}
+var (
+	rdpCertPolicies = []string{"ignore", "tofu", "strict"}
+	// No "always": sharing the files of this computer takes a yes each time.
+	rdpDrivesChoices = []string{"ask", "never"}
+)
 
 func defaultConfig() Config {
 	return Config{
@@ -46,6 +51,7 @@ func defaultConfig() Config {
 		RDPCertPolicy:                   "ignore",
 		RDPClipboard:                    true,
 		RDPDynamicResolution:            true,
+		RDPDrives:                       "ask",
 		DeepLinkConfirm:                 true,
 	}
 }
@@ -79,6 +85,9 @@ func (c *Config) clamp() {
 	}
 	if !containsString(rdpCertPolicies, c.RDPCertPolicy) {
 		c.RDPCertPolicy = d.RDPCertPolicy
+	}
+	if !containsString(rdpDrivesChoices, c.RDPDrives) {
+		c.RDPDrives = d.RDPDrives
 	}
 	c.DeepLinkTrustedServers = normalizeServerList(c.DeepLinkTrustedServers)
 	// Drop an unparseable pin rather than break every connection.
@@ -291,6 +300,12 @@ func settingKeys() []settingKey {
 			desc: "Résolution dynamique en RDP (true/false)",
 			get:  func(c Config) string { return strconv.FormatBool(c.RDPDynamicResolution) },
 			set:  func(c *Config, v string) error { return parseBoolSetting(&c.RDPDynamicResolution, v) },
+		},
+		{
+			name: "rdp.drives",
+			desc: "Partage des fichiers de ce poste demandé par une ressource RDP (ask/never)",
+			get:  func(c Config) string { return c.RDPDrives },
+			set:  func(c *Config, v string) error { return parseEnumSetting(&c.RDPDrives, v, rdpDrivesChoices) },
 		},
 		{
 			name: "deeplink.confirm",

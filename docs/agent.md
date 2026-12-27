@@ -125,14 +125,22 @@ An RDP resource can open **one application of the server as a local window** ins
 
 - **Application**: a RemoteApp alias published on the server (`||compta`) or the program's path on the server (`C:\Program Files\Compta\compta.exe`). Empty: the full desktop.
 - **Arguments** and **working directory** (optional).
-- **Clipboard**, **printers**, **local drives** (the user's home folder): **off unless ticked**.
+- **Clipboard**, **printers**, **local drives** (every drive of the computer on Windows, the user's home folder on macOS and Linux): **off unless ticked**. The user is asked before local drives are shared.
 
-When the tunnel is up, the agent reads the profile (`GET /api/tunnel/rdp-profile/<id>`, license feature `rdp.remoteapp`, same access checks as a tunnel ticket) and opens:
+The agent reads the profile (`GET /api/tunnel/rdp-profile/<id>`, license feature `rdp.remoteapp`, same access checks as a tunnel ticket) before it opens the tunnel, then opens:
 
 - on Windows, `mstsc` with a generated `.rdp` file in RemoteApp mode (`remoteapplicationmode:i:1`, `remoteapplicationprogram`, `alternate shell:s:rdpinit.exe`) and the redirections (`redirectclipboard`, `redirectprinters`, `drivestoredirect`);
 - on macOS and Linux, FreeRDP with `/app:program:…,name:…,cmd:…,workdir:…` (FreeRDP 3) or `/app:… /app-name:… /app-cmd:…` (FreeRDP 2, detected with `--version`), `/clipboard`, `/printer`, `/drive:home,<home>`. Remmina is not used for published applications.
 
-A resource never given a profile, a bastion without the license, or an older bastion: the agent keeps its local settings (`rdp_clipboard`, …), as before.
+**Local drives take the user's agreement, each time.** When the profile asks for them, the agent first asks *Partager ces fichiers ?*, on the terminal, else in the same native dialog as for a link. The question names the bastion, the resource and what would be shared. The default is no.
+
+- Yes: the desktop or the application opens with the drives.
+- No, or a dialog that is closed: it opens without them.
+- Nobody to ask (neither a terminal nor a dialog): it opens without them, and the agent says so and logs it (`rdp.drives.ask.unavailable`).
+
+The answer is not remembered. `endoriumfort-agent settings set rdp.drives never` refuses in advance and removes the question (`ask` brings it back); no setting agrees in advance. Remmina gets no drive in any case.
+
+A resource never given a profile, a bastion without the license, or an older bastion: the agent keeps its local settings (`rdp_clipboard`, …), as before, and shares no drive.
 
 Server side: the redirections are what the client **asks for**; the RDP server's policy (GPO, RemoteApp allow-list) still decides. A program path (rather than an alias) needs the server to allow unlisted programs (*Allow remote start of unlisted programs*, or `fDisabledAllowList=1` in `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Terminal Server\TSAppAllowList`).
 
@@ -191,6 +199,7 @@ Confirmation and known servers:
 - Every link is confirmed before anything starts: on the terminal the handler opens, else in a native dialog (AppleScript on macOS, `zenity` or `kdialog` on Linux, a message box on Windows). With neither, the link is refused.
 - A server is *known* when a token was saved for it with `login`, or when it is listed in `deeplink.trusted-servers`. A link to a server never used on the machine is always confirmed, with a warning, even with `deeplink.confirm=false`; once accepted it is added to `deeplink.trusted-servers` (`endoriumfort-agent settings set deeplink.trusted-servers ""` clears the list).
 - `deeplink.confirm=false` skips the question for known servers only.
+- A link to an RDP resource that asks for local drives has a second question, whatever `deeplink.confirm` says: see [Published RDP applications](#published-rdp-applications-enterprise).
 - SSH is launched without a shell where possible: Terminal.app gets each word shell-quoted, Windows starts `ssh.exe` in a console of its own (or Windows Terminal) without `cmd.exe`, and `--` ends ssh's options before the target.
 
 Credential protection:

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"log"
 	"net"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -242,27 +244,44 @@ func isAffirmative(s string) bool {
 	}
 }
 
+// confirmation is a yes/no question, "no" by default.
+type confirmation struct {
+	text     string
+	question string
+	yes, no  string // button labels
+}
+
 // Prompt hooks, replaced in tests.
 var (
 	stdinIsTerminal = func() bool { return term.IsTerminal(int(syscall.Stdin)) }
-	ttyConfirm      = func(text string) bool {
+	ttyConfirm      = func(c confirmation) bool {
 		fmt.Println()
-		fmt.Println(text)
+		fmt.Println(c.text)
 		fmt.Println()
-		return isAffirmative(promptWithDefault(bufio.NewReader(os.Stdin), "Ouvrir cette connexion ? (o/N)", "N"))
+		return isAffirmative(promptWithDefault(bufio.NewReader(os.Stdin), c.question+" (o/N)", "N"))
 	}
 	// guiConfirm shows a native yes/no dialog (deeplink_prompt_*.go).
 	// available is false when no dialog can be shown on this desktop.
 	guiConfirm = nativeConfirmDialog
 )
 
+func (c confirmation) ask() (ok, available bool) {
+	if stdinIsTerminal() {
+		return ttyConfirm(c), true
+	}
+	return guiConfirm("EndoriumFort Agent", c)
+}
+
+func serverHost(serverURL string) string {
+	if u, err := url.Parse(serverURL); err == nil && u.Host != "" {
+		return u.Host
+	}
+	return strings.TrimSpace(serverURL)
+}
+
 // deepLinkPromptText describes an incoming link: where it points, and a
 // stronger warning for a server this machine has never used.
 func deepLinkPromptText(cfg DeepLinkConfig, known bool) string {
-	host := strings.TrimSpace(cfg.ServerURL)
-	if u, err := url.Parse(cfg.ServerURL); err == nil && u.Host != "" {
-		host = u.Host
-	}
 	proto := cfg.Protocol
 	if proto == "" {
 		proto = "(auto)"
@@ -277,7 +296,7 @@ func deepLinkPromptText(cfg DeepLinkConfig, known bool) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "  ⚠ %s demandée par un lien externe\n", action)
-	fmt.Fprintf(&b, "    Serveur   : %s\n", host)
+	fmt.Fprintf(&b, "    Serveur   : %s\n", serverHost(cfg.ServerURL))
 	fmt.Fprintf(&b, "    Ressource : #%d\n", cfg.ResourceID)
 	if cfg.Action != "drive" {
 		fmt.Fprintf(&b, "    Protocole : %s\n", proto)
@@ -302,11 +321,13 @@ func confirmDeepLink(cfg DeepLinkConfig, settings Config, known bool) bool {
 	if known && !settings.DeepLinkConfirm {
 		return true
 	}
-	text := deepLinkPromptText(cfg, known)
-	if stdinIsTerminal() {
-		return ttyConfirm(text)
-	}
-	if ok, available := guiConfirm("EndoriumFort Agent", text); available {
+	ok, available := confirmation{
+		text:     deepLinkPromptText(cfg, known),
+		question: "Ouvrir cette connexion ?",
+		yes:      "Ouvrir",
+		no:       "Refuser",
+	}.ask()
+	if available {
 		return ok
 	}
 	logEvent("warn", "deeplink.confirm.unavailable", map[string]interface{}{"resourceId": cfg.ResourceID})
@@ -356,6 +377,29 @@ func rememberTrustedServer(server string) {
 	logEvent("info", "deeplink.trust.saved", map[string]interface{}{"server": norm})
 }
 
+func linkRDPProfile(manager *TunnelManager, cfg DeepLinkConfig) *rdpProfile {
+	token := manager.currentToken()
+	profile, err := fetchRDPProfile(cfg.ServerURL, token, cfg.ResourceID, cfg.InsecureTLS)
+	if err != nil {
+		logEvent("warn", "deeplink.rdp.profile.failed", map[string]interface{}{"resourceId": cfg.ResourceID, "error": err.Error()})
+	}
+	if profile == nil || !profile.Drives {
+		return profile
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	// The token of a link lasts a few minutes, an answer may take longer.
+	_, _ = manager.ensureTunnelCredential(ctx, cfg.ResourceID)
+	resource := Resource{ID: cfg.ResourceID}
+	if list, err := apiListResourcesContext(ctx, manager.serverURL, token, cfg.InsecureTLS); err == nil {
+		if i := slices.IndexFunc(list, func(r Resource) bool { return r.ID == cfg.ResourceID }); i >= 0 {
+			resource = list[i]
+		}
+	}
+	askBeforeSharing(profile, cfg.ServerURL, resource)
+	return profile
+}
+
 func runDeepLink(cfg DeepLinkConfig) {
 	// Refuse what needs no question first: a link without a usable token for
 	// its server never reaches the prompt.
@@ -391,12 +435,18 @@ func runDeepLink(cfg DeepLinkConfig) {
 		LocalPort: cfg.LocalPort,
 	}
 
+	manager := newTunnelManager(strings.TrimRight(cfg.ServerURL, "/"), token, cfg.InsecureTLS)
+	var profile *rdpProfile
+	if isRDPProtocol(cfg.Protocol) {
+		profile = linkRDPProfile(manager, cfg)
+	}
+
 	done := make(chan struct{})
 	go func() {
 		// Deep-links auto-close when the connection is lost, unless the user opted
 		// into a persistent management/live-stats session.
 		autoClose := !cfg.Manage && !cfg.TUI
-		startTunnels(strings.TrimRight(cfg.ServerURL, "/"), token, []TunnelBinding{binding}, cfg.InsecureTLS, cfg.Manage, cfg.TUI, autoClose)
+		runTunnels(manager, []TunnelBinding{binding}, cfg.Manage, cfg.TUI, autoClose)
 		close(done)
 	}()
 
@@ -410,10 +460,6 @@ func runDeepLink(cfg DeepLinkConfig) {
 				logEvent("info", "deeplink.ssh.opened", map[string]interface{}{"localPort": cfg.LocalPort, "resourceId": cfg.ResourceID})
 			}
 		case isRDPProtocol(cfg.Protocol):
-			profile, perr := fetchRDPProfile(cfg.ServerURL, token, cfg.ResourceID, cfg.InsecureTLS)
-			if perr != nil {
-				logEvent("warn", "deeplink.rdp.profile.failed", map[string]interface{}{"resourceId": cfg.ResourceID, "error": perr.Error()})
-			}
 			if err := openRDPClient(cfg.LocalPort, cfg.RDPUser, profile); err != nil {
 				logEvent("warn", "deeplink.rdp.open.failed", map[string]interface{}{"localPort": cfg.LocalPort, "resourceId": cfg.ResourceID, "error": err.Error()})
 			} else {
