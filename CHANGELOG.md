@@ -49,3 +49,4 @@ Changes since agent 1.2.3:
   and the desktop or the application then opens without them, as it does when there is
   nobody to ask. `settings set rdp.drives never` refuses in advance. In every other case
   the `.rdp` file says that no drive is shared, also without a profile (END-317).
+- A link that names a protocol which the agent does not know is refused (END-317).

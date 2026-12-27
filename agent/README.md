@@ -19,7 +19,7 @@ Do not build `main.go` on its own: implementations are split across files in the
 | `main.go`               | Entry point, command dispatch and build version                        |
 | `cli.go`                | Command flags, help and scripted login/list/connect/open-link commands |
 | `interactive.go`        | Interactive setup and terminal input                                   |
-| `deeplink.go`           | Deep-link parsing, confirmation, known servers, redirects and browser launch |
+| `deeplink.go`           | Deep-link parsing (known protocols only), confirmation, known servers, redirects and browser launch |
 | `deeplink_prompt_*.go`  | Native yes/no dialog (AppleScript, zenity/kdialog, message box)        |
 | `launch_guard.go`       | User name and argument checks, shell/AppleScript quoting for launchers |
 | `terminal*.go`          | SSH terminal and RDP client launchers                                  |

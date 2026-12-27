@@ -189,6 +189,7 @@ Supported query parameters:
 - `resource` (required)
 - `local-port` (optional, auto-allocated if omitted)
 - `token` (optional when a token is saved for the same server, or when `EF_TOKEN` and a matching `EF_TOKEN_SERVER` are configured)
+- `protocol` (optional): `ssh` opens a terminal and `rdp` the RDP client. `vnc`, `http`, `https`, `tcp`, `postgres`, and `agent` from older consoles, open the browser unless `no-browser=1`, as without the parameter. A link that names another protocol is rejected
 - `redirect-url` (optional, defaults to `http://127.0.0.1:<local-port>`). Only `http(s)://127.0.0.1` or `localhost` at the local port, or the link's own bastion over HTTPS (same host and port), are accepted: any other URL, a file path or another scheme rejects the link
 - `ssh-user` / `user`, `rdp-user` (optional): an SSH user must match `[A-Za-z0-9._@\-]{1,64}` and not start with `-`; an RDP user may hold spaces and any letters but no control character. An SSH link with another value is rejected; the generic `user` of a non-SSH link is just ignored for SSH
 - `no-browser=1` (optional, skip automatic browser opening; useful for RDP/SSH/VNC client flows)

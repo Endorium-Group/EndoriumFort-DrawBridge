@@ -39,6 +39,9 @@ type DeepLinkConfig struct {
 	DriveLetter string
 }
 
+// Older consoles send "agent".
+var linkProtocols = []string{"ssh", "rdp", "vnc", "http", "https", "tcp", "postgres", "agent"}
+
 func isDeepLinkArg(arg string) bool {
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(arg)), "endoriumfort://")
 }
@@ -101,6 +104,9 @@ func parseDeepLink(rawURL string) (DeepLinkConfig, error) {
 	cfg.Token = strings.TrimSpace(queryFirst(query, "token"))
 	cfg.RedirectURL = strings.TrimSpace(queryFirst(query, "redirect", "redirect_url", "redirect-url", "open", "open_url"))
 	cfg.Protocol = strings.ToLower(strings.TrimSpace(queryFirst(query, "protocol", "proto")))
+	if cfg.Action == "connect" && cfg.Protocol != "" && !containsString(linkProtocols, cfg.Protocol) {
+		return cfg, fmt.Errorf("protocole inconnu dans le lien : %q (connus : %s)", cfg.Protocol, strings.Join(linkProtocols, ", "))
+	}
 	cfg.SSHUser = strings.TrimSpace(queryFirst(query, "ssh-user", "ssh_user", "user"))
 	cfg.RDPUser = strings.TrimSpace(queryFirst(query, "rdp-user", "rdp_user"))
 
