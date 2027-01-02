@@ -175,6 +175,15 @@ func interactiveMode() {
 	// RDP resources launch the native RDP client on the tunnel once ready; the
 	// tunnel keeps running in the background until Ctrl+C.
 	if isRDPProtocol(selected.carried()) {
+		profile, perr := fetchRDPProfile(serverURL, token, selected.ID, insecureTLS)
+		if perr != nil {
+			fmt.Printf("  ⚠ Profil RDP indisponible (%v) : réglages locaux utilisés\n", perr)
+		}
+		if profile != nil && profile.RemoteApp != nil {
+			fmt.Printf("  Application publiée : %s\n", profile.RemoteApp.Name)
+		}
+		askBeforeSharing(profile, serverURL, selected)
+
 		done := make(chan struct{})
 		go func() {
 			startTunnels(serverURL, token, []TunnelBinding{binding}, insecureTLS, false, false, false)
@@ -182,13 +191,6 @@ func interactiveMode() {
 		}()
 
 		if waitTunnelReady(localPort, 10*time.Second) {
-			profile, perr := fetchRDPProfile(serverURL, token, selected.ID, insecureTLS)
-			if perr != nil {
-				fmt.Printf("  ⚠ Profil RDP indisponible (%v) : réglages locaux utilisés\n", perr)
-			}
-			if profile != nil && profile.RemoteApp != nil {
-				fmt.Printf("  Application publiée : %s\n", profile.RemoteApp.Name)
-			}
 			if err := openRDPClient(localPort, rdpUser, profile); err != nil {
 				fmt.Printf("  ⚠ Impossible d'ouvrir un client RDP: %v\n", err)
 				fmt.Printf("  Connectez-vous manuellement sur 127.0.0.1:%d\n", localPort)

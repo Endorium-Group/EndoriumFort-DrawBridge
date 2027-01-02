@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -122,5 +123,26 @@ func TestParseDeepLinkRedirect(t *testing.T) {
 		if _, err := parseDeepLink(linkWith(q)); err == nil {
 			t.Errorf("%s accepted", q)
 		}
+	}
+}
+
+func TestParseDeepLinkProtocol(t *testing.T) {
+	for _, q := range []string{
+		"", "protocol=", "protocol=ssh", "protocol=RDP", "proto=vnc", "protocol=http", "protocol=https",
+		"protocol=tcp", "protocol=postgres", "protocol=agent",
+	} {
+		if _, err := parseDeepLink(linkWith(q)); err != nil {
+			t.Errorf("%s refused: %v", q, err)
+		}
+	}
+	for _, name := range []string{"telnet", "rdp2", "ssh\nUtilisateur : marie"} {
+		_, err := parseDeepLink(linkWith("protocol=" + url.QueryEscape(name)))
+		if err == nil || !strings.Contains(err.Error(), "protocole inconnu") || strings.Contains(err.Error(), "\n") {
+			t.Errorf("protocol %q: %v", name, err)
+		}
+	}
+	// Mounting a drive has no protocol.
+	if _, err := parseDeepLink("endoriumfort://drive?server=https%3A%2F%2Fbastion.example&resource=5&protocol=webdav"); err != nil {
+		t.Errorf("drive link refused: %v", err)
 	}
 }

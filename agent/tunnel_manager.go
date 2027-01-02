@@ -344,13 +344,16 @@ func (m *TunnelManager) StatsSnapshot() []tunnelSnapshot {
 }
 
 func startTunnels(serverURL, token string, bindings []TunnelBinding, insecureTLS bool, manage bool, tui bool, autoClose bool) {
+	runTunnels(newTunnelManager(serverURL, token, insecureTLS), bindings, manage, tui, autoClose)
+}
+
+func runTunnels(manager *TunnelManager, bindings []TunnelBinding, manage bool, tui bool, autoClose bool) {
 	if len(bindings) == 0 {
 		log.Fatal("Aucun tunnel à démarrer")
 	}
 
 	cfg := loadRuntimeConfig()
 
-	manager := newTunnelManager(serverURL, token, insecureTLS)
 	manager.retryAttempts = cfg.ConnectionRetryAttempts
 	for _, binding := range bindings {
 		if err := manager.Start(binding); err != nil {
@@ -384,7 +387,7 @@ func startTunnels(serverURL, token string, bindings []TunnelBinding, insecureTLS
 		go runTUI(manager, ctx.Done())
 	}
 	if autoClose && cfg.AutoCloseEnabled {
-		go runAutoClose(ctx, manager, serverURL, insecureTLS, cfg, requestStop)
+		go runAutoClose(ctx, manager, manager.serverURL, manager.insecureTLS, cfg, requestStop)
 	}
 
 	<-ctx.Done()

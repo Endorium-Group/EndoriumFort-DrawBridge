@@ -45,6 +45,10 @@ through `clean()` and `.rdp` files removed after `rdpFileGrace` / swept by
 `http.ProxyFromEnvironment`, the server's path prefix kept and `wsReadLimit`
 (32 MiB, twice the bastion's database proxy inbox).
 
+An RDP client gets the files of the computer only with the user's yes
+(`askBeforeSharing` in `rdp_profile.go`, before the tunnel starts): without it
+`rdpRedirections` shares nothing. A new way to open one asks too.
+
 ## GUI
 
 `agent/gui` (module `github.com/Endorium-Group/EndoriumFort-DrawBridge/agent/gui`)

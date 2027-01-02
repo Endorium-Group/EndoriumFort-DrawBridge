@@ -101,6 +101,31 @@ func TestSettingKeysSetValidAndInvalid(t *testing.T) {
 	}
 }
 
+func TestSettingRDPDrivesAsksOrNeverShares(t *testing.T) {
+	cfg := defaultConfig()
+	key, ok := findSettingKey("rdp.drives")
+	if !ok || key.get(cfg) != "ask" {
+		t.Fatalf("known: %v, default %q, want ask", ok, cfg.RDPDrives)
+	}
+	if err := key.set(&cfg, "never"); err != nil || key.get(cfg) != "never" {
+		t.Fatalf("never: %v, now %q", err, key.get(cfg))
+	}
+	if err := key.set(&cfg, "always"); err == nil {
+		t.Fatal("always accepted")
+	}
+
+	path := filepath.Join(t.TempDir(), "cfg.json")
+	t.Setenv("EF_CONFIG", path)
+	for file, want := range map[string]string{"{}": "ask", `{"rdp_drives":"never"}`: "never", `{"rdp_drives":"always"}`: "ask"} {
+		if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if cfg, err := loadConfig(); err != nil || cfg.RDPDrives != want {
+			t.Errorf("%s: %q %v, want %q", file, cfg.RDPDrives, err, want)
+		}
+	}
+}
+
 func TestParseSetArgs(t *testing.T) {
 	cases := []struct {
 		args      []string

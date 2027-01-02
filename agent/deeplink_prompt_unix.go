@@ -11,27 +11,27 @@ import (
 )
 
 // nativeConfirmDialog asks in a desktop dialog: AppleScript on macOS, zenity or
-// kdialog on Linux. The text goes as an argument, never into a script or
-// markup. "Refuser" is the default answer.
-func nativeConfirmDialog(title, text string) (ok, available bool) {
-	text = strings.TrimSpace(text) + "\n\nOuvrir cette connexion ?"
+// kdialog on Linux. The texts go as arguments, never into a script or markup.
+// "No" is the default button.
+func nativeConfirmDialog(title string, c confirmation) (ok, available bool) {
+	text := strings.TrimSpace(c.text) + "\n\n" + c.question
 	if runtime.GOOS == "darwin" {
 		return runDialog(exec.Command("osascript",
 			"-e", "on run argv",
-			"-e", `display dialog (item 2 of argv) with title (item 1 of argv) buttons {"Refuser", "Ouvrir"} default button "Refuser" cancel button "Refuser" with icon caution`,
+			"-e", "display dialog (item 2 of argv) with title (item 1 of argv) buttons {item 3 of argv, item 4 of argv} default button 1 cancel button 1 with icon caution",
 			"-e", "end run",
-			title, text))
+			title, text, c.no, c.yes))
 	}
 	if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
 		return false, false
 	}
 	if p, err := exec.LookPath("zenity"); err == nil {
 		return runDialog(exec.Command(p, "--question", "--no-markup", "--default-cancel",
-			"--title", title, "--text", text, "--ok-label", "Ouvrir", "--cancel-label", "Refuser"))
+			"--title", title, "--text", text, "--ok-label", c.yes, "--cancel-label", c.no))
 	}
 	if p, err := exec.LookPath("kdialog"); err == nil {
 		return runDialog(exec.Command(p, "--title", title, "--warningyesno", text,
-			"--yes-label", "Ouvrir", "--no-label", "Refuser"))
+			"--yes-label", c.yes, "--no-label", c.no))
 	}
 	return false, false
 }

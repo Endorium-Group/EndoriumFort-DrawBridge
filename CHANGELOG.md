@@ -45,3 +45,10 @@ Changes since agent 1.2.3:
   open with the agent (END-280).
 - A connection that the bastion refuses (403) is not tried again, and the log gives
   the bastion's reason, also when it refuses the WebSocket (END-280).
+- An RDP resource that asks for the files of the computer (every drive on Windows, the
+  home folder on macOS and Linux) gets them only if the user agrees, each time. The agent
+  asks on the terminal, else in a dialog, before it opens the tunnel. The default is no,
+  and the desktop or the application then opens without them, as it does when there is
+  nobody to ask. `settings set rdp.drives never` refuses in advance. In every other case
+  the `.rdp` file says that no drive is shared, also without a profile (END-317).
+- A link that names a protocol which the agent does not know is refused (END-317).
