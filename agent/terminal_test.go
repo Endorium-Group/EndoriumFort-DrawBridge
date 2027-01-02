@@ -153,6 +153,7 @@ func TestRemminaAddress(t *testing.T) {
 		` CORP\Jean Dupont `: `rdp://CORP\Jean Dupont@127.0.0.1:3390`,
 		"jérôme_k-2.ext":     "rdp://jérôme_k-2.ext@127.0.0.1:3390",
 		"अनिता":              "rdp://अनिता@127.0.0.1:3390",
+		"O'Brien (x) & y$":   "rdp://O'Brien (x) & y$@127.0.0.1:3390",
 		// Remmina would read these as another host, a password or a title.
 		"marie@corp.example":       "rdp://127.0.0.1:3390",
 		"marie@host.example:3389/": "rdp://127.0.0.1:3390",

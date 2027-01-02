@@ -121,6 +121,9 @@ func parseDeepLink(rawURL string) (DeepLinkConfig, error) {
 	cfg.JSONLogs = parseBoolString(queryFirst(query, "log-json", "log_json"))
 	cfg.NoBrowser = parseBoolString(queryFirst(query, "no-browser", "no_browser", "nobrowser"))
 	cfg.DriveLetter = strings.TrimSpace(queryFirst(query, "letter", "drive-letter"))
+	if cfg.DriveLetter != "" && !driveLetterRE.MatchString(cfg.DriveLetter) {
+		return cfg, fmt.Errorf("lettre de lecteur invalide dans le lien : %q", cfg.DriveLetter)
+	}
 
 	if cfg.ServerURL == "" {
 		return cfg, fmt.Errorf("paramètre requis manquant: server")
@@ -132,7 +135,7 @@ func parseDeepLink(rawURL string) (DeepLinkConfig, error) {
 	if err != nil {
 		return cfg, err
 	}
-	if host := serverHost(cfg.ServerURL); !linkHostRE.MatchString(host) {
+	if host := serverHost(cfg.ServerURL); len(host) > longestShown || !linkHostRE.MatchString(host) {
 		return cfg, fmt.Errorf("nom de serveur refusé dans le lien : %q", host)
 	}
 	if cfg.ResourceID <= 0 {
@@ -222,8 +225,17 @@ func (cfg DeepLinkConfig) opensPage() bool {
 	return cfg.Action != "drive" && !cfg.NoBrowser && !isSSHProtocol(cfg.Protocol) && !isRDPProtocol(cfg.Protocol)
 }
 
-// shownPage leaves out what a link could make long enough to hide the rest of
-// the question.
+// longestShown, in characters, keeps a value of the link on the screen.
+const longestShown = 100
+
+func shown(value string) string {
+	if r := []rune(value); len(r) > longestShown {
+		return string(r[:longestShown]) + "…"
+	}
+	return value
+}
+
+// shownPage is the page without its query.
 func shownPage(cfg DeepLinkConfig) string {
 	target, err := safeRedirectURL(cfg)
 	if err != nil {
@@ -233,15 +245,24 @@ func shownPage(cfg DeepLinkConfig) string {
 	if err != nil {
 		return ""
 	}
-	const longest = 80
 	page := u.Scheme + "://" + u.Host + u.EscapedPath()
-	if len(page) > longest {
-		return page[:longest] + "…"
-	}
 	if u.RawQuery != "" || u.Fragment != "" {
-		return page + "…"
+		page += "…"
 	}
-	return page
+	return shown(page)
+}
+
+// clientLogin is the account name given to the client that the link opens.
+func (cfg DeepLinkConfig) clientLogin() string {
+	switch {
+	case cfg.Action == "drive":
+		return ""
+	case isSSHProtocol(cfg.Protocol):
+		return cfg.SSHUser
+	case isRDPProtocol(cfg.Protocol):
+		return cfg.RDPUser
+	}
+	return ""
 }
 
 func openInDefaultBrowser(targetURL string) error {
@@ -318,10 +339,7 @@ func deepLinkPromptText(cfg DeepLinkConfig, known bool) string {
 	if proto == "" {
 		proto = "(auto)"
 	}
-	user := cfg.RDPUser
-	if isSSHProtocol(cfg.Protocol) || user == "" {
-		user = cfg.SSHUser
-	}
+	_, server, _ := strings.Cut(cfg.ServerURL, "://")
 	action := "Connexion demandée"
 	if cfg.Action == "drive" {
 		action = "Montage de lecteur demandé"
@@ -332,15 +350,17 @@ func deepLinkPromptText(cfg DeepLinkConfig, known bool) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "  ⚠ %s par un lien externe\n", action)
-	fmt.Fprintf(&b, "    Serveur   : %s\n", serverHost(cfg.ServerURL))
+	fmt.Fprintf(&b, "    Serveur   : %s\n", shown(server))
 	fmt.Fprintf(&b, "    Compte    : %s\n", account)
 	fmt.Fprintf(&b, "    Ressource : #%d\n", cfg.ResourceID)
 	if cfg.Action != "drive" {
 		fmt.Fprintf(&b, "    Protocole : %s\n", proto)
 	}
-	// A run of spaces could push the end of the name to a line of its own.
-	if words := strings.Fields(user); len(words) > 0 {
-		fmt.Fprintf(&b, "    Utilisateur : %s\n", strings.Join(words, " "))
+	if cfg.DriveLetter != "" && cfg.Action == "drive" {
+		fmt.Fprintf(&b, "    Lecteur   : %s:\n", strings.ToUpper(cfg.DriveLetter))
+	}
+	if words := strings.Fields(cfg.clientLogin()); len(words) > 0 {
+		fmt.Fprintf(&b, "    Utilisateur : « %s »\n", shown(strings.Join(words, " ")))
 	}
 	fmt.Fprintf(&b, "    Port local : 127.0.0.1:%d\n", cfg.LocalPort)
 	if cfg.opensPage() {

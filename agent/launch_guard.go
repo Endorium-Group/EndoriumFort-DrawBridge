@@ -30,13 +30,24 @@ func validSSHLogin(user string) bool {
 // validRDPLogin reports whether user can go into a .rdp file or a FreeRDP
 // /u: argument. Neither goes through a shell, so spaces and letters of any
 // script are fine (directory accounts have them). A line break would add a line
-// to the .rdp file, and a character that does not show would hide from the
-// question what is opened.
+// to the .rdp file. Every character shows, since the question of a link gives
+// the name, between « and ».
 func validRDPLogin(user string) bool {
-	return len(user) <= 256 && utf8.ValidString(user) && !strings.ContainsFunc(user, func(r rune) bool {
-		return !unicode.IsPrint(r) || unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+	return len(user) <= 256 && !manyMarksRE.MatchString(user) && !strings.ContainsFunc(user, func(r rune) bool {
+		switch {
+		case r < utf8.RuneSelf:
+			return !unicode.IsPrint(r)
+		case r == '«' || r == '»':
+			return true
+		}
+		return !unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.P) ||
+			unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 	})
 }
+
+// manyMarksRE: a name needs no more than six marks on a letter, and a longer
+// pile leaves its line.
+var manyMarksRE = regexp.MustCompile(`\pM{7}`)
 
 // linkHostRE: a console writes its own address as its browser does, in these
 // characters only (xn-- for the other letters).

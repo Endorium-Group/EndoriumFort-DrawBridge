@@ -153,7 +153,7 @@ func TestParseDeepLinkProtocol(t *testing.T) {
 func TestParseDeepLinkServerName(t *testing.T) {
 	for _, server := range []string{
 		"https://xn--bastin-r0a.example", "https://10.0.0.5:8443", "https://[2001:db8::1]:8443",
-		"https://bastion_prod.lan/fort", "https://BASTION.example.",
+		"https://bastion_prod.lan/fort", "https://BASTION.example.", "https://" + strings.Repeat("a", 95) + ":8443",
 	} {
 		if _, err := parseDeepLink("endoriumfort://connect?resource=3&server=" + url.QueryEscape(server)); err != nil {
 			t.Errorf("%s refused: %v", server, err)
@@ -161,7 +161,7 @@ func TestParseDeepLinkServerName(t *testing.T) {
 	}
 	for _, server := range []string{
 		"https://bast\u0456on.example", "https://basti\u00f3n.example", "https://bastion.example\u202e",
-		"https://bastion.example,evil.example", "https://bastion.example(1)",
+		"https://bastion.example,evil.example", "https://bastion.example(1)", "https://" + strings.Repeat("a", 96) + ":8443",
 	} {
 		_, err := parseDeepLink("endoriumfort://connect?resource=3&server=" + url.QueryEscape(server))
 		if err == nil || !strings.Contains(err.Error(), "nom de serveur") {
@@ -170,6 +170,15 @@ func TestParseDeepLinkServerName(t *testing.T) {
 	}
 	if _, err := parseDeepLink("endoriumfort://connect?resource=3&server=https%3A%2F%2F%5Bfe80%3A%3A1%2525eth0%5D"); err == nil {
 		t.Error("an address tied to a network card is accepted")
+	}
+}
+
+func TestParseDeepLinkDriveLetter(t *testing.T) {
+	for letter, ok := range map[string]bool{"": true, "Z": true, "q": true, "ZZ": false, "1": false, "é": false, "Z:": false} {
+		_, err := parseDeepLink("endoriumfort://drive?server=https%3A%2F%2Fbastion.example&resource=3&letter=" + url.QueryEscape(letter))
+		if (err == nil) != ok {
+			t.Errorf("letter %q: %v", letter, err)
+		}
 	}
 }
 
@@ -191,6 +200,7 @@ func TestDeepLinkErrorsStayOnOneLine(t *testing.T) {
 		linkWith("redirect-url=" + url.QueryEscape("https://evil.example/\u009b2J\u202e")),
 		linkWith("redirect-url=" + url.QueryEscape("file:///\u009b2J\u202e")),
 		linkWith("local-port=%1B%5B2J"),
+		linkWith("letter=%1B%5B2J"),
 	} {
 		_, err := parseDeepLink(link)
 		if err == nil {

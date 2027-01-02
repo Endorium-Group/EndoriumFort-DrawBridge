@@ -329,7 +329,7 @@ func remminaAddress(localPort int, user string) string {
 		return fmt.Sprintf("rdp://127.0.0.1:%d", localPort)
 	}
 	if strings.ContainsFunc(user, func(r rune) bool {
-		return !unicode.In(r, unicode.L, unicode.M, unicode.N) && !strings.ContainsRune(` .-_\`, r)
+		return !unicode.In(r, unicode.L, unicode.M, unicode.N) && !strings.ContainsRune(` .-_'$&()\`, r)
 	}) {
 		fmt.Printf("  Saisissez ce nom de compte dans Remmina : %s\n", user)
 		return fmt.Sprintf("rdp://127.0.0.1:%d", localPort)
