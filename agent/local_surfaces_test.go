@@ -22,7 +22,7 @@ func TestWriteRDPFileUserCannotAddLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, line := range strings.Split(string(raw), "\r\n") {
-		if strings.HasPrefix(line, "drivestoredirect:") || strings.HasPrefix(line, "alternate shell:") {
+		if strings.HasPrefix(line, "drivestoredirect:s:*") || strings.HasPrefix(line, "alternate shell:") {
 			t.Fatalf("injected line %q in\n%s", line, raw)
 		}
 	}

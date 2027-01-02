@@ -143,13 +143,14 @@ func writeRDPFile(localPort int, user string, cfg Config, profile *rdpProfile) (
 	}
 	clipboard, printers, drives := rdpRedirections(cfg, profile)
 	b.WriteString("redirectclipboard:i:" + boolField(clipboard) + "\r\n")
+	// Always there: mstsc decides on a missing line.
+	if drives {
+		b.WriteString("drivestoredirect:s:*\r\n")
+	} else {
+		b.WriteString("drivestoredirect:s:\r\n")
+	}
 	if profile != nil {
 		b.WriteString("redirectprinters:i:" + boolField(printers) + "\r\n")
-		if drives {
-			b.WriteString("drivestoredirect:s:*\r\n")
-		} else {
-			b.WriteString("drivestoredirect:s:\r\n")
-		}
 		b.WriteString("redirectcomports:i:0\r\nredirectsmartcards:i:0\r\n")
 	}
 	// A published application has no desktop to resize.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -25,9 +26,32 @@ func stubPrompts(t *testing.T, tty bool, ttyAnswer bool, guiAnswer, guiAvailable
 	oldTTY, oldAsk, oldGUI := stdinIsTerminal, ttyConfirm, guiConfirm
 	t.Cleanup(func() { stdinIsTerminal, ttyConfirm, guiConfirm = oldTTY, oldAsk, oldGUI })
 	stdinIsTerminal = func() bool { return tty }
-	ttyConfirm = func(string) bool { *calls = append(*calls, "tty"); return ttyAnswer }
-	guiConfirm = func(string, string) (bool, bool) { *calls = append(*calls, "gui"); return guiAnswer, guiAvailable }
+	ttyConfirm = func(confirmation) bool { *calls = append(*calls, "tty"); return ttyAnswer }
+	guiConfirm = func(string, confirmation) (bool, bool) {
+		*calls = append(*calls, "gui")
+		return guiAnswer, guiAvailable
+	}
 	return calls
+}
+
+func TestTerminalQuestionIsNoByDefault(t *testing.T) {
+	stdin := os.Stdin
+	t.Cleanup(func() { os.Stdin = stdin })
+	for typed, want := range map[string]bool{"": false, "\n": false, "n\n": false, "oui\n": true} {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.WriteString(typed); err != nil {
+			t.Fatal(err)
+		}
+		_ = w.Close()
+		os.Stdin = r
+		if got := ttyConfirm(confirmation{question: "Partager ces fichiers ?"}); got != want {
+			t.Errorf("%q typed: %v, want %v", typed, got, want)
+		}
+		_ = r.Close()
+	}
 }
 
 func TestConfirmDeepLinkDisabledSkipsForKnownServer(t *testing.T) {

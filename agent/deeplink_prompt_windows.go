@@ -6,13 +6,18 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// A message box cannot rename its buttons: the text says what they do.
+func messageBoxText(c confirmation) string {
+	return strings.TrimSpace(c.text) + "\n\n" + c.question + "\n\nOui : " + c.yes + "\nNon : " + c.no
+}
+
 // nativeConfirmDialog asks in a Windows message box, "No" by default.
-func nativeConfirmDialog(title, text string) (ok, available bool) {
+func nativeConfirmDialog(title string, c confirmation) (ok, available bool) {
 	t, err := windows.UTF16PtrFromString(title)
 	if err != nil {
 		return false, false
 	}
-	m, err := windows.UTF16PtrFromString(strings.TrimSpace(text) + "\n\nOuvrir cette connexion ?")
+	m, err := windows.UTF16PtrFromString(messageBoxText(c))
 	if err != nil {
 		return false, false
 	}

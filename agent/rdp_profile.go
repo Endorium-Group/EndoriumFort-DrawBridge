@@ -2,8 +2,9 @@ package main
 
 // Published RDP applications (RemoteApp) and per-resource redirections
 // (Enterprise). Redirections are all off unless the resource's profile says
-// otherwise. A resource never given a profile, an older bastion or one without
-// the license answer 404/403: the agent then keeps its local settings.
+// otherwise; the files of this computer also take the user's yes. A resource
+// never given a profile, an older bastion or one without the license answer
+// 404/403: the agent then keeps its local settings.
 //
 // The client is only asked for these redirections: the RDP server's own policy
 // (GPO, RemoteApp allow-list) remains what enforces them.
@@ -14,9 +15,11 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 type rdpRemoteApp struct {
@@ -31,6 +34,8 @@ type rdpProfile struct {
 	Clipboard bool          `json:"clipboard"`
 	Printers  bool          `json:"printers"`
 	Drives    bool          `json:"drives"`
+
+	drivesAccepted bool // the user's answer, so never read from the bastion
 }
 
 // fetchRDPProfile returns nil (and no error) when the bastion has no profile
@@ -73,7 +78,67 @@ func rdpRedirections(cfg Config, profile *rdpProfile) (clipboard, printers, driv
 	if profile == nil {
 		return cfg.RDPClipboard, false, false
 	}
-	return profile.Clipboard, profile.Printers, profile.Drives
+	return profile.Clipboard, profile.Printers, profile.Drives && profile.drivesAccepted
+}
+
+// sharedFolders must name what writeRDPFile and freeRDPArgs share.
+func sharedFolders(goos, home string) string {
+	switch {
+	case goos == "windows":
+		return "tous les lecteurs de ce poste (disques, clés USB, lecteurs réseau)"
+	case home != "":
+		return "votre dossier personnel (" + home + ")"
+	}
+	return ""
+}
+
+func sharingPromptText(serverURL string, resource Resource, folders string) string {
+	name := strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return -1
+	}, resource.Name))
+	if name == "" {
+		name = fmt.Sprintf("#%d", resource.ID)
+	}
+	var b strings.Builder
+	b.WriteString("  ⚠ Cette connexion demande l'accès aux fichiers de ce poste\n")
+	fmt.Fprintf(&b, "    Bastion   : %s\n", serverHost(serverURL))
+	fmt.Fprintf(&b, "    Ressource : %s\n", name)
+	fmt.Fprintf(&b, "    Partage   : %s\n", folders)
+	b.WriteString("\n    La machine distante pourra lire, modifier et supprimer ces fichiers.\n")
+	b.WriteString("    Si vous refusez, la connexion s'ouvre quand même, sans vos fichiers.")
+	return b.String()
+}
+
+// askBeforeSharing has to come before the tunnel, which closes when nothing
+// connects and whose log would cover the question.
+func askBeforeSharing(profile *rdpProfile, serverURL string, resource Resource) {
+	if profile == nil || !profile.Drives {
+		return
+	}
+	folders := sharedFolders(runtime.GOOS, homeDir())
+	if folders == "" {
+		return
+	}
+	if loadRuntimeConfig().RDPDrives == "never" {
+		fmt.Println("  Fichiers de ce poste non partagés (réglage rdp.drives).")
+		return
+	}
+	ok, available := confirmation{
+		text:     sharingPromptText(serverURL, resource, folders),
+		question: "Partager ces fichiers ?",
+		yes:      "Partager",
+		no:       "Ouvrir sans partager",
+	}.ask()
+	if !available {
+		logEvent("warn", "rdp.drives.ask.unavailable", map[string]interface{}{"resourceId": resource.ID})
+		fmt.Fprintln(os.Stderr, "Fichiers de ce poste non partagés : impossible de vous le demander (ni terminal ni boîte de dialogue).")
+		return
+	}
+	logEvent("info", "rdp.drives.answered", map[string]interface{}{"resourceId": resource.ID, "shared": ok})
+	profile.drivesAccepted = ok
 }
 
 // remoteAppRDPLines: the .rdp lines that open one application instead of the
