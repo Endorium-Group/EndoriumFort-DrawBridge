@@ -48,6 +48,11 @@ private enum LauncherLog {
 // The launcher is an invisible (.accessory) URL-scheme router. It runs the CLI
 // agent inside Terminal.app so its output stays visible, then quits.
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    // What a console writes its links with. The login shell reads the link first,
+    // and none of these characters is special between quotes, in any shell.
+    private static let linkCharacters = CharacterSet(
+        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~*:/?&=%+")
+
     private let agentBinaryPath: String
     private var handledOpenEvent = false
 
@@ -100,6 +105,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showError(
                 message: "Binaire agent introuvable",
                 info: agentBinaryPath
+            )
+            return
+        }
+        guard args.allSatisfy({ $0.unicodeScalars.allSatisfy(Self.linkCharacters.contains) }) else {
+            LauncherLog.write("launcher.deepLink.refused")
+            showError(
+                message: "Lien refusé",
+                info: "Il contient un caractère que les liens de la console n'ont pas."
             )
             return
         }

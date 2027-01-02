@@ -105,6 +105,42 @@ func TestDeepLinkPromptTextWarnsUnknownServer(t *testing.T) {
 	}
 }
 
+func TestDeepLinkPromptTextSaysWhatOpens(t *testing.T) {
+	const fromLink, saved = "celui qui a créé ce lien", "le vôtre, enregistré sur ce poste"
+	for query, want := range map[string][]string{
+		"connect?protocol=http&token=eft_x&redirect-url=http://127.0.0.1:40000/app": {
+			"Compte    : " + fromLink, "Protocole : http", "Port local : 127.0.0.1:40000", "Page ouverte : http://127.0.0.1:40000/app\n",
+		},
+		"connect?token=eft_x": {"Protocole : (auto)", "Page ouverte : http://127.0.0.1:40000\n"},
+		"connect?redirect-url=https://bastion.example/sessions%3Fa%3Db%26c%3D\u202e": {
+			"Compte    : " + saved, "Page ouverte : https://bastion.example/sessions…\n",
+		},
+		"connect?redirect-url=https://bastion.example/%E2%80%AE%23/home": {"Page ouverte : https://bastion.example/%E2%80%AE…\n"},
+		"connect?redirect-url=http://127.0.0.1:40000/" + strings.Repeat("a", 200) + "/fin": {
+			"Page ouverte : http://127.0.0.1:40000/" + strings.Repeat("a", 57) + "…\n",
+		},
+		"connect?protocol=rdp&token=eft_x&rdp-user=marie" + strings.Repeat("+", 90) + "Serveur+:+bastion": {
+			"Protocole : rdp", "Utilisateur : marie Serveur : bastion\n", "Port local : 127.0.0.1:40000", "-Page",
+		},
+		"connect?protocol=ssh&ssh-user=root":                {"Protocole : ssh", "Utilisateur : root", "-Page"},
+		"connect?protocol=postgres&no-browser=1":            {"Port local : 127.0.0.1:40000", "-Page"},
+		"drive?redirect-url=http%3A%2F%2F127.0.0.1%3A40000": {"Montage de lecteur demandé par", "Compte    : " + saved, "Port local", "-Protocole", "-Page"},
+	} {
+		cfg, err := parseDeepLink("endoriumfort://" + query + "&server=https%3A%2F%2Fbastion.example&resource=3&local-port=40000")
+		if err != nil {
+			t.Errorf("%s: %v", query, err)
+			continue
+		}
+		text := deepLinkPromptText(cfg, true)
+		for _, part := range append(want, "Serveur   : bastion.example\n", "Ressource : #3\n") {
+			absent := strings.HasPrefix(part, "-")
+			if strings.Contains(text, strings.TrimPrefix(part, "-")) == absent {
+				t.Errorf("%s: %q, absent %v\n%s", query, part, absent, text)
+			}
+		}
+	}
+}
+
 func TestIsKnownServer(t *testing.T) {
 	old := hasStoredCredential
 	t.Cleanup(func() { hasStoredCredential = old })

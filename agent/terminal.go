@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 func isSSHProtocol(proto string) bool {
@@ -313,14 +314,27 @@ func openRDPClientFreeRDP(localPort int, user string, cfg Config, profile *rdpPr
 	}
 	if runtime.GOOS != "darwin" && (profile == nil || profile.RemoteApp == nil) {
 		if path, err := exec.LookPath("remmina"); err == nil {
-			uri := fmt.Sprintf("rdp://127.0.0.1:%d", localPort)
-			if u := strings.TrimSpace(user); u != "" {
-				uri = fmt.Sprintf("rdp://%s@127.0.0.1:%d", u, localPort)
-			}
-			return exec.Command(path, "-c", uri).Start()
+			return exec.Command(path, "-c", remminaAddress(localPort, user)).Start()
 		}
 	}
 	return fmt.Errorf("aucun client RDP trouvé (installez FreeRDP : 'brew install freerdp' sur macOS, 'apt install freerdp3-x11' ou 'freerdp2-x11' sur Linux)")
+}
+
+// remminaAddress leaves out a name that Remmina could take for a part of the
+// address: it then asks for it. Escaping does not help, since Remmina 1.4.43
+// ends the address at the first '%'.
+func remminaAddress(localPort int, user string) string {
+	user = strings.TrimSpace(user)
+	if user == "" {
+		return fmt.Sprintf("rdp://127.0.0.1:%d", localPort)
+	}
+	if strings.ContainsFunc(user, func(r rune) bool {
+		return !unicode.In(r, unicode.L, unicode.M, unicode.N) && !strings.ContainsRune(` .-_\`, r)
+	}) {
+		fmt.Printf("  Saisissez ce nom de compte dans Remmina : %s\n", user)
+		return fmt.Sprintf("rdp://127.0.0.1:%d", localPort)
+	}
+	return fmt.Sprintf("rdp://%s@127.0.0.1:%d", user, localPort)
 }
 
 // openSSHTerminalLinux launches the first available terminal emulator, passing

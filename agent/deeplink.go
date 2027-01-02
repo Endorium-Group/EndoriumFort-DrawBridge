@@ -31,8 +31,6 @@ type DeepLinkConfig struct {
 	NoBrowser   bool
 	InsecureTLS bool
 	AllowHTTP   bool
-	Manage      bool
-	TUI         bool
 	JSONLogs    bool
 	// "connect" (tunnel) or "drive" (mount a fileshare resource, drive.go).
 	Action      string
@@ -62,7 +60,7 @@ func queryFirstInt(query url.Values, keys ...string) (int, error) {
 	}
 	out, err := strconv.Atoi(v)
 	if err != nil {
-		return 0, fmt.Errorf("valeur numérique invalide '%s'", v)
+		return 0, fmt.Errorf("valeur numérique invalide : %q", v)
 	}
 	return out, nil
 }
@@ -95,7 +93,7 @@ func parseDeepLink(rawURL string) (DeepLinkConfig, error) {
 		action = strings.ToLower(strings.Trim(strings.TrimSpace(u.Path), "/"))
 	}
 	if action != "connect" && action != "drive" {
-		return cfg, fmt.Errorf("action deep-link non supportée: %s (attendu: connect ou drive)", action)
+		return cfg, fmt.Errorf("action deep-link non supportée: %q (attendu: connect ou drive)", action)
 	}
 	cfg.Action = action
 
@@ -120,8 +118,6 @@ func parseDeepLink(rawURL string) (DeepLinkConfig, error) {
 	}
 	cfg.InsecureTLS = parseBoolString(queryFirst(query, "insecure", "insecure_tls"))
 	cfg.AllowHTTP = parseBoolString(queryFirst(query, "allow-http", "allow_http"))
-	cfg.Manage = parseBoolString(queryFirst(query, "manage"))
-	cfg.TUI = parseBoolString(queryFirst(query, "tui"))
 	cfg.JSONLogs = parseBoolString(queryFirst(query, "log-json", "log_json"))
 	cfg.NoBrowser = parseBoolString(queryFirst(query, "no-browser", "no_browser", "nobrowser"))
 	cfg.DriveLetter = strings.TrimSpace(queryFirst(query, "letter", "drive-letter"))
@@ -135,6 +131,9 @@ func parseDeepLink(rawURL string) (DeepLinkConfig, error) {
 	cfg.ServerURL, err = normalizeServerURL(cfg.ServerURL)
 	if err != nil {
 		return cfg, err
+	}
+	if host := serverHost(cfg.ServerURL); !linkHostRE.MatchString(host) {
+		return cfg, fmt.Errorf("nom de serveur refusé dans le lien : %q", host)
 	}
 	if cfg.ResourceID <= 0 {
 		return cfg, fmt.Errorf("paramètre requis manquant ou invalide: resource")
@@ -205,7 +204,7 @@ func safeRedirectURL(cfg DeepLinkConfig) (string, error) {
 	}
 	scheme := strings.ToLower(u.Scheme)
 	if (scheme != "http" && scheme != "https") || u.User != nil || u.Opaque != "" {
-		return "", fmt.Errorf("redirection refusée : %s", raw)
+		return "", fmt.Errorf("redirection refusée : %q", raw)
 	}
 	host := strings.ToLower(u.Hostname())
 	if (host == "127.0.0.1" || host == "localhost") && u.Port() == strconv.Itoa(cfg.LocalPort) {
@@ -215,7 +214,34 @@ func safeRedirectURL(cfg DeepLinkConfig) (string, error) {
 		host != "" && strings.EqualFold(host, srv.Hostname()) && u.Port() == srv.Port() {
 		return u.String(), nil
 	}
-	return "", fmt.Errorf("redirection refusée : %s", raw)
+	return "", fmt.Errorf("redirection refusée : %q", raw)
+}
+
+// opensPage: the other links open a terminal, an RDP client or a drive.
+func (cfg DeepLinkConfig) opensPage() bool {
+	return cfg.Action != "drive" && !cfg.NoBrowser && !isSSHProtocol(cfg.Protocol) && !isRDPProtocol(cfg.Protocol)
+}
+
+// shownPage leaves out what a link could make long enough to hide the rest of
+// the question.
+func shownPage(cfg DeepLinkConfig) string {
+	target, err := safeRedirectURL(cfg)
+	if err != nil {
+		return ""
+	}
+	u, err := url.Parse(target)
+	if err != nil {
+		return ""
+	}
+	const longest = 80
+	page := u.Scheme + "://" + u.Host + u.EscapedPath()
+	if len(page) > longest {
+		return page[:longest] + "…"
+	}
+	if u.RawQuery != "" || u.Fragment != "" {
+		return page + "…"
+	}
+	return page
 }
 
 func openInDefaultBrowser(targetURL string) error {
@@ -285,8 +311,8 @@ func serverHost(serverURL string) string {
 	return strings.TrimSpace(serverURL)
 }
 
-// deepLinkPromptText describes an incoming link: where it points, and a
-// stronger warning for a server this machine has never used.
+// deepLinkPromptText describes an incoming link: where it points, what it opens
+// and as whom, and a stronger warning for a server this machine has never used.
 func deepLinkPromptText(cfg DeepLinkConfig, known bool) string {
 	proto := cfg.Protocol
 	if proto == "" {
@@ -296,19 +322,29 @@ func deepLinkPromptText(cfg DeepLinkConfig, known bool) string {
 	if isSSHProtocol(cfg.Protocol) || user == "" {
 		user = cfg.SSHUser
 	}
-	action := "Connexion"
+	action := "Connexion demandée"
 	if cfg.Action == "drive" {
-		action = "Montage de lecteur"
+		action = "Montage de lecteur demandé"
+	}
+	account := "le vôtre, enregistré sur ce poste"
+	if cfg.Token != "" {
+		account = "celui qui a créé ce lien"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "  ⚠ %s demandée par un lien externe\n", action)
+	fmt.Fprintf(&b, "  ⚠ %s par un lien externe\n", action)
 	fmt.Fprintf(&b, "    Serveur   : %s\n", serverHost(cfg.ServerURL))
+	fmt.Fprintf(&b, "    Compte    : %s\n", account)
 	fmt.Fprintf(&b, "    Ressource : #%d\n", cfg.ResourceID)
 	if cfg.Action != "drive" {
 		fmt.Fprintf(&b, "    Protocole : %s\n", proto)
 	}
-	if strings.TrimSpace(user) != "" {
-		fmt.Fprintf(&b, "    Utilisateur : %s\n", user)
+	// A run of spaces could push the end of the name to a line of its own.
+	if words := strings.Fields(user); len(words) > 0 {
+		fmt.Fprintf(&b, "    Utilisateur : %s\n", strings.Join(words, " "))
+	}
+	fmt.Fprintf(&b, "    Port local : 127.0.0.1:%d\n", cfg.LocalPort)
+	if cfg.opensPage() {
+		fmt.Fprintf(&b, "    Page ouverte : %s\n", shownPage(cfg))
 	}
 	if !known {
 		b.WriteString("\n    Ce serveur n'a encore jamais été utilisé sur ce poste.\n")
@@ -449,10 +485,7 @@ func runDeepLink(cfg DeepLinkConfig) {
 
 	done := make(chan struct{})
 	go func() {
-		// Deep-links auto-close when the connection is lost, unless the user opted
-		// into a persistent management/live-stats session.
-		autoClose := !cfg.Manage && !cfg.TUI
-		runTunnels(manager, []TunnelBinding{binding}, cfg.Manage, cfg.TUI, autoClose)
+		runTunnels(manager, []TunnelBinding{binding}, false, false, true)
 		close(done)
 	}()
 
@@ -471,7 +504,7 @@ func runDeepLink(cfg DeepLinkConfig) {
 			} else {
 				logEvent("info", "deeplink.rdp.opened", map[string]interface{}{"localPort": cfg.LocalPort, "resourceId": cfg.ResourceID})
 			}
-		case cfg.NoBrowser:
+		case !cfg.opensPage():
 			logEvent("info", "deeplink.browser.skip", map[string]interface{}{"localPort": cfg.LocalPort, "resourceId": cfg.ResourceID})
 		default:
 			targetURL, rerr := safeRedirectURL(cfg)

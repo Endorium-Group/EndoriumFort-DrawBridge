@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // sshLoginRE is the set of SSH login names the agent hands to ssh: POSIX
@@ -28,19 +29,18 @@ func validSSHLogin(user string) bool {
 
 // validRDPLogin reports whether user can go into a .rdp file or a FreeRDP
 // /u: argument. Neither goes through a shell, so spaces and letters of any
-// script are fine (directory accounts have them); control characters are not,
-// since a line break would add a line to the .rdp file.
+// script are fine (directory accounts have them). A line break would add a line
+// to the .rdp file, and a character that does not show would hide from the
+// question what is opened.
 func validRDPLogin(user string) bool {
-	if len(user) > 256 {
-		return false
-	}
-	for _, r := range user {
-		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
-			return false
-		}
-	}
-	return true
+	return len(user) <= 256 && utf8.ValidString(user) && !strings.ContainsFunc(user, func(r rune) bool {
+		return !unicode.IsPrint(r) || unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+	})
 }
+
+// linkHostRE: a console writes its own address as its browser does, in these
+// characters only (xn-- for the other letters).
+var linkHostRE = regexp.MustCompile(`^(?:[a-z0-9._-]+|\[[0-9a-f:.]+\])(?::[0-9]+)?$`)
 
 // safeArgRE matches the arguments the agent builds for ssh: option names,
 // numbers, the host key alias and user@127.0.0.1.

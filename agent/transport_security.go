@@ -38,7 +38,10 @@ func enforceTransportSecurity(serverURL string, insecureTLS bool, allowInsecureH
 	if err != nil {
 		return err
 	}
-	u, _ := url.Parse(server)
+	u, err := url.Parse(server)
+	if err != nil {
+		return fmt.Errorf("URL serveur invalide : %q", server)
+	}
 	scheme := strings.ToLower(strings.TrimSpace(u.Scheme))
 	if scheme == "http" && !allowInsecureHTTP {
 		return fmt.Errorf("transport HTTP refusé: utilisez HTTPS (ou EF_ALLOW_INSECURE_HTTP=1 / --allow-http en lab)")

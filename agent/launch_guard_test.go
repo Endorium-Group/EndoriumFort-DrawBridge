@@ -22,12 +22,15 @@ func TestValidSSHLogin(t *testing.T) {
 }
 
 func TestValidRDPLogin(t *testing.T) {
-	for _, u := range []string{"", "Administrator", `CORP\Jean Dupont`, "jérôme@corp.local"} {
+	for _, u := range []string{"", "Administrator", `CORP\Jean Dupont`, "jérôme@corp.local", "Ἀθηνᾶ", "अनिता"} {
 		if !validRDPLogin(u) {
 			t.Errorf("validRDPLogin(%q) = false, want true", u)
 		}
 	}
-	for _, u := range []string{"a\r\ndrivestoredirect:s:*", "a\nb", "a\x00b", "a\u2028b", strings.Repeat("a", 257)} {
+	for _, u := range []string{
+		"a\r\ndrivestoredirect:s:*", "a\nb", "a\x00b", "a\u2028b", strings.Repeat("a", 257),
+		"a\u202eb", "a\u2066b", "a\u200bb", "a\u00adb", "a\u00a0b", "a\u009bb", "a\u3164b", "a\ufe0fb", "a\xffb",
+	} {
 		if validRDPLogin(u) {
 			t.Errorf("validRDPLogin(%q) = true, want false", u)
 		}

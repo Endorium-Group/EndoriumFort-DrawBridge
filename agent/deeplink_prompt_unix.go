@@ -30,8 +30,14 @@ func nativeConfirmDialog(title string, c confirmation) (ok, available bool) {
 			"--title", title, "--text", text, "--ok-label", c.yes, "--cancel-label", c.no))
 	}
 	if p, err := exec.LookPath("kdialog"); err == nil {
-		return runDialog(exec.Command(p, "--title", title, "--warningyesno", text,
-			"--yes-label", c.yes, "--no-label", c.no))
+		// Its yes/no question answers yes to the Enter key, and "\n" in a text
+		// makes a new line.
+		cmd := exec.Command(p, "--title", title, "--menu", strings.ReplaceAll(text, `\`, `\\`),
+			"no", c.no, "yes", c.yes, "--default", c.no)
+		var answer strings.Builder
+		cmd.Stdout = &answer
+		ok, available = runDialog(cmd)
+		return ok && strings.TrimSpace(answer.String()) == "yes", available
 	}
 	return false, false
 }
