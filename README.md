@@ -83,6 +83,10 @@ Pull requests are checked by `ci.yml` on GitHub-hosted runners; the installers a
 built on `v*` tags, by `release-agent.yml`. Started by hand (Actions › Release Agent ›
 Run workflow), it builds them without publishing anything.
 
+When GitHub has no runner for a job of `ci.yml` (it happens on macOS), it cancels the
+job after 15 minutes. `ci-retry.yml` then starts it again, up to four times. A job that
+fails for another reason is not started again.
+
 The jobs that build have no secret and cannot write to the repository. The APT
 repository is signed in a job of its own, the only one that reads the secrets of the
 environment `release` (Settings › Environments), which must accept the tags `v*` and

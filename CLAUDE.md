@@ -72,6 +72,7 @@ writes in its log (`release-list` lines): the maintainer who signs compares them
 Runners: every job runs on GitHub-hosted runners; never add a
 self-hosted runner, since a pull request from a fork could run code on it. `ci.yml` runs on Linux, macOS
 and Windows for every PR that touches the agent or the GUI; only the release jobs (`release-agent.yml`) wait for a `v*` tag.
+`ci-retry.yml` starts again the CI jobs that got no runner; it has a write token, so it never checks out code.
 
 ## Working on this repo
 

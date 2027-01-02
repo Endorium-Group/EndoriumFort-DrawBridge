@@ -1,0 +1,45 @@
+name: CI retry
+
+# GitHub cancels a job that got no runner in 15 minutes, which happens on macOS, and
+# the run fails. This starts those jobs again. It has a write token and also runs for
+# pull requests from forks: never check out or run their code here.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  retry:
+    name: Retry jobs that got no runner
+    if: ${{ github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 5 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # start the jobs again
+      checks: read # the reason of the failure
+    steps:
+      - name: Retry unless a job really failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          jobs="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .id')"
+          if [ -z "$jobs" ]; then
+            echo "No failed job in run $RUN_ID."
+            exit 0
+          fi
+          for job in $jobs; do
+            no_runner="$(gh api "repos/$GH_REPO/check-runs/$job/annotations" \
+              --jq 'any(.[]; .message | startswith("The job was not acquired by Runner"))')"
+            if [ "$no_runner" != true ]; then
+              echo "Job $job failed for another reason, no retry."
+              exit 0
+            fi
+          done
+          gh run rerun "$RUN_ID" --failed
+          echo "::notice::Run $RUN_ID got no runner on attempt $ATTEMPT, its failed jobs start again."
