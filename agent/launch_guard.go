@@ -28,10 +28,23 @@ func validSSHLogin(user string) bool {
 
 // validRDPLogin reports whether user can go into a .rdp file or a FreeRDP
 // /u: argument. Neither goes through a shell, so spaces and letters of any
-// script are fine (directory accounts have them). A line break would add a line
-// to the .rdp file. Every character shows, since the question of a link gives
-// the name, between « and ».
+// script are fine (directory accounts have them); control characters are not,
+// since a line break would add a line to the .rdp file.
 func validRDPLogin(user string) bool {
+	if len(user) > 256 {
+		return false
+	}
+	for _, r := range user {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			return false
+		}
+	}
+	return true
+}
+
+// validLinkLogin reports whether the RDP user of a link shows as it is in the
+// link's question, where it stands between « and ».
+func validLinkLogin(user string) bool {
 	return len(user) <= 256 && !manyMarksRE.MatchString(user) && !strings.ContainsFunc(user, func(r rune) bool {
 		switch {
 		case r == '«' || r == '»':

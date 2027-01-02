@@ -93,8 +93,10 @@ func TestParseDeepLinkRDPKeepsDirectoryUser(t *testing.T) {
 	if cfg.RDPUser != "Jean Dupont" || cfg.SSHUser != "" {
 		t.Fatalf("rdp=%q ssh=%q", cfg.RDPUser, cfg.SSHUser)
 	}
-	if _, err := parseDeepLink(linkWith("protocol=rdp&rdp-user=a%0D%0Adrivestoredirect%3As%3A*")); err == nil {
-		t.Fatal("rdp-user with a line break accepted")
+	for _, user := range []string{"a%0D%0Adrivestoredirect%3As%3A*", "a%E2%82%AC"} {
+		if _, err := parseDeepLink(linkWith("protocol=rdp&rdp-user=" + user)); err == nil {
+			t.Errorf("rdp-user=%s accepted", user)
+		}
 	}
 }
 

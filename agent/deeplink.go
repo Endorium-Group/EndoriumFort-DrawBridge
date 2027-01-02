@@ -160,7 +160,7 @@ func parseDeepLink(rawURL string) (DeepLinkConfig, error) {
 		}
 		cfg.SSHUser = ""
 	}
-	if !validRDPLogin(cfg.RDPUser) {
+	if !validLinkLogin(cfg.RDPUser) {
 		return cfg, fmt.Errorf("utilisateur RDP invalide dans le lien")
 	}
 	if _, err := safeRedirectURL(cfg); err != nil {
@@ -225,13 +225,19 @@ func (cfg DeepLinkConfig) opensPage() bool {
 	return cfg.Action != "drive" && !cfg.NoBrowser && !isSSHProtocol(cfg.Protocol) && !isRDPProtocol(cfg.Protocol)
 }
 
-// shown cuts rest so that a line of the question fits in 80 columns. It leaves
-// whole as it is, and the "/" that ends a host.
+// shown cuts rest so that a line of the question fits in 80 columns, where a
+// character from U+1100 on can take two. It leaves whole as it is, and the "/"
+// that ends a host.
 func shown(whole, rest string) string {
-	const longest = 57
-	r := []rune(rest)
-	if room := max(longest-len(whole), 1); len(r) > room {
-		return whole + string(r[:room]) + "…"
+	room := max(57-len(whole), 1)
+	for i, r := range rest {
+		room--
+		if r >= '\u1100' {
+			room--
+		}
+		if room < 0 {
+			return whole + rest[:i] + "…"
+		}
 	}
 	return whole + rest
 }

@@ -123,6 +123,7 @@ func TestDeepLinkPromptTextSaysWhatOpens(t *testing.T) {
 			"Protocole : rdp", "Utilisateur : « marie Serveur : bastion »\n", "Port local : 127.0.0.1:40000", "-Page",
 		},
 		"connect?protocol=rdp&rdp-user=" + strings.Repeat("é", 58): {"Utilisateur : « " + strings.Repeat("é", 57) + "… »\n"},
+		"connect?protocol=rdp&rdp-user=" + strings.Repeat("一", 30): {"Utilisateur : « " + strings.Repeat("一", 28) + "… »\n"},
 		"connect?protocol=ssh&ssh-user=root&rdp-user=marie":        {"Protocole : ssh", "Utilisateur : « root »\n", "-Page"},
 		// A name that no client gets.
 		"connect?protocol=rdp&user=root&letter=Q":      {"-Utilisateur", "-Lecteur"},
