@@ -26,7 +26,7 @@ func apiTestCalls() []apiTestCall {
 			return err
 		}},
 		{"login", "/api/auth/login", `{"token":"fake-token","role":"user"}`, func(ctx context.Context, url string, insecure bool) error {
-			_, _, err := apiLoginContext(ctx, url, "user", "fake-password", insecure)
+			_, _, err := apiLoginContext(ctx, url, "user", "fake-password", "", insecure)
 			return err
 		}},
 		{"resources", "/api/resources", `{"items":[]}`, func(ctx context.Context, url string, insecure bool) error {
