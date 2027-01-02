@@ -29,7 +29,7 @@ func TestNativeDialogAsksTheQuestion(t *testing.T) {
 	question := confirmation{text: "  Texte", question: "Partager ces fichiers ?", yes: "Partager", no: "Ouvrir sans partager"}
 	labels := map[string]string{
 		"zenity":    "--default-cancel\n--title\nTitre\n--text\nTexte\n\nPartager ces fichiers ?\n--ok-label\nPartager\n--cancel-label\nOuvrir sans partager\n",
-		"kdialog":   "--title\nTitre\n--menu\nTexte\n\nPartager ces fichiers ?\nno\nOuvrir sans partager\nyes\nPartager\n--default\nOuvrir sans partager\n",
+		"kdialog":   "--title\nTitre\n--combobox\nTexte\n\nPartager ces fichiers ?\nOuvrir sans partager\nPartager\n--default\nOuvrir sans partager\n",
 		"osascript": "Titre\nTexte\n\nPartager ces fichiers ?\nOuvrir sans partager\nPartager\n",
 	}
 	programs := []string{"zenity", "kdialog"}
@@ -39,7 +39,7 @@ func TestNativeDialogAsksTheQuestion(t *testing.T) {
 	t.Setenv("DISPLAY", ":0")
 	for _, program := range programs {
 		for code, want := range map[int][2]bool{0: {true, true}, 1: {false, true}, 5: {false, false}} {
-			notes := standInProgram(t, program, code, "yes")
+			notes := standInProgram(t, program, code, question.yes)
 			if ok, available := nativeConfirmDialog("Titre", question); ok != want[0] || available != want[1] {
 				t.Errorf("%s exits %d: ok %v, available %v, want %v", program, code, ok, available, want)
 			}
@@ -55,7 +55,7 @@ func TestKDialogAcceptsOnItsWordOnly(t *testing.T) {
 		t.Skip("macOS asks with AppleScript")
 	}
 	t.Setenv("DISPLAY", ":0")
-	for _, answer := range []string{"no", "", "yes no"} {
+	for _, answer := range []string{"Refuser", "", "Ouvrir Refuser"} {
 		notes := standInProgram(t, "kdialog", 0, answer)
 		if ok, available := nativeConfirmDialog("Titre", confirmation{text: `CORP\nadia`, yes: "Ouvrir", no: "Refuser"}); ok || !available {
 			t.Errorf("%q: ok %v, available %v", answer, ok, available)

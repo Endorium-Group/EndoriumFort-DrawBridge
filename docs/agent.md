@@ -185,13 +185,13 @@ endoriumfort://connect?server=https%3A%2F%2Fendorium.space&resource=2&local-port
 
 Supported query parameters:
 
-- `server` (required). Its name is written as a browser writes its own address: `xn--` forms for letters other than `a` to `z`, and 100 characters at most. A link with another form is rejected
+- `server` (required). Its name is written as a browser writes its own address: `xn--` forms for letters other than `a` to `z`, and 100 characters at most with the port. A link with another form is rejected
 - `resource` (required)
 - `local-port` (optional, auto-allocated if omitted)
 - `token` (optional when a token is saved for the same server, or when `EF_TOKEN` and a matching `EF_TOKEN_SERVER` are configured)
 - `protocol` (optional): `ssh` opens a terminal and `rdp` the RDP client. `vnc`, `http`, `https`, `tcp`, `postgres`, and `agent` from older consoles, open the browser unless `no-browser=1`, as without the parameter. A link that names another protocol is rejected
 - `redirect-url` (optional, defaults to `http://127.0.0.1:<local-port>`). Only `http(s)://127.0.0.1` or `localhost` at the local port, or the link's own bastion over HTTPS (same host and port), are accepted: any other URL, a file path or another scheme rejects the link
-- `ssh-user` / `user`, `rdp-user` (optional): an SSH user must match `[A-Za-z0-9._@\-]{1,64}` and not start with `-`; an RDP user may hold spaces, letters of any script, digits and punctuation, except `«`, `»` and a character that does not show. A link with another value is rejected; the generic `user` of a non-SSH link is just ignored for SSH. Remmina gets the RDP user with its domain (`DOMAIN\user`). With a sign that would belong to the address, such as `@`, it opens without the name, and the agent prints it
+- `ssh-user` / `user`, `rdp-user` (optional): an SSH user must match `[A-Za-z0-9._@\-]{1,64}` and not start with `-`; an RDP user may hold spaces, letters of any script, digits and the usual signs, but no `«`, `»` or other symbol. A link with another value is rejected; the generic `user` of a non-SSH link is just ignored for SSH. Remmina gets the RDP user with its domain (`DOMAIN\user`). With another sign, such as `@`, it opens without the name, and the agent prints it
 - `no-browser=1` (optional, skip automatic browser opening; useful for RDP/SSH/VNC client flows)
 - `insecure=1` / `allow-http=1` and their aliases are rejected in links; lab usage requires direct CLI commands
 - `manage` and `tui` are options of the `connect` command: a link that names them opens without them
@@ -201,7 +201,7 @@ The macOS launcher takes the characters that a console writes its links with: le
 Confirmation and known servers:
 
 - Every link is confirmed before anything starts: on the terminal the handler opens, else in a native dialog (AppleScript on macOS, `zenity` or `kdialog` on Linux, a message box on Windows). With neither, the link is refused. The default answer is no.
-- The question gives all that the link opens: the server, the resource, the protocol, the user given to the client, the local port, the drive letter and the page, if one opens. A value is cut after 100 characters, and a page is shown without its query. It also says whose bastion account is used: that of the person who made the link, when it carries a token, else yours, saved on the computer.
+- The question gives all that the link opens: the server, the resource, the protocol, the user given to the client, the local port, the drive letter and the page, if one opens. The name of the server is always whole; a long user, path or page is cut, with `…`, and a page is shown without its query. It also says whose bastion account is used: that of the person who made the link, when it carries a token, else yours, saved on the computer.
 - A server is *known* when a token was saved for it with `login`, or when it is listed in `deeplink.trusted-servers`. A link to a server never used on the machine is always confirmed, with a warning, even with `deeplink.confirm=false`; once accepted it is added to `deeplink.trusted-servers` (`endoriumfort-agent settings set deeplink.trusted-servers ""` clears the list).
 - `deeplink.confirm=false` skips the question for known servers only.
 - A link to an RDP resource that asks for local drives has a second question, whatever `deeplink.confirm` says: see [Published RDP applications](#published-rdp-applications-enterprise).

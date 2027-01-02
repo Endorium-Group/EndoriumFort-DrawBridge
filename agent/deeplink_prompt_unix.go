@@ -32,12 +32,12 @@ func nativeConfirmDialog(title string, c confirmation) (ok, available bool) {
 	if p, err := exec.LookPath("kdialog"); err == nil {
 		// A list, since it can open on the refusal. kdialog writes two
 		// backslashes as one.
-		cmd := exec.Command(p, "--title", title, "--menu", strings.ReplaceAll(text, `\`, `\\`),
-			"no", c.no, "yes", c.yes, "--default", c.no)
+		cmd := exec.Command(p, "--title", title, "--combobox", strings.ReplaceAll(text, `\`, `\\`),
+			c.no, c.yes, "--default", c.no)
 		var answer strings.Builder
 		cmd.Stdout = &answer
 		ok, available = runDialog(cmd)
-		return ok && strings.TrimSpace(answer.String()) == "yes", available
+		return ok && strings.TrimSpace(answer.String()) == c.yes, available
 	}
 	return false, false
 }

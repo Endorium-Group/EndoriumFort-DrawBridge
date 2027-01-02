@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 )
 
 // sshLoginRE is the set of SSH login names the agent hands to ssh: POSIX
@@ -35,12 +34,12 @@ func validSSHLogin(user string) bool {
 func validRDPLogin(user string) bool {
 	return len(user) <= 256 && !manyMarksRE.MatchString(user) && !strings.ContainsFunc(user, func(r rune) bool {
 		switch {
-		case r < utf8.RuneSelf:
-			return !unicode.IsPrint(r)
 		case r == '«' || r == '»':
 			return true
+		case r <= unicode.MaxLatin1:
+			return !unicode.IsPrint(r)
 		}
-		return !unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.P) ||
+		return !unicode.In(r, unicode.L, unicode.M, unicode.N) && r != '’' && r != '・' ||
 			unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 	})
 }
@@ -48,6 +47,9 @@ func validRDPLogin(user string) bool {
 // manyMarksRE: a name needs no more than six marks on a letter, and a longer
 // pile leaves its line.
 var manyMarksRE = regexp.MustCompile(`\pM{7}`)
+
+// longestHost counts the port too: the question shows a host whole.
+const longestHost = 100
 
 // linkHostRE: a console writes its own address as its browser does, in these
 // characters only (xn-- for the other letters).

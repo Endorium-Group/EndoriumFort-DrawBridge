@@ -135,7 +135,7 @@ func parseDeepLink(rawURL string) (DeepLinkConfig, error) {
 	if err != nil {
 		return cfg, err
 	}
-	if host := serverHost(cfg.ServerURL); len(host) > longestShown || !linkHostRE.MatchString(host) {
+	if host := serverHost(cfg.ServerURL); len(host) > longestHost || !linkHostRE.MatchString(host) {
 		return cfg, fmt.Errorf("nom de serveur refusé dans le lien : %q", host)
 	}
 	if cfg.ResourceID <= 0 {
@@ -225,14 +225,15 @@ func (cfg DeepLinkConfig) opensPage() bool {
 	return cfg.Action != "drive" && !cfg.NoBrowser && !isSSHProtocol(cfg.Protocol) && !isRDPProtocol(cfg.Protocol)
 }
 
-// longestShown, in characters, keeps a value of the link on the screen.
-const longestShown = 100
-
-func shown(value string) string {
-	if r := []rune(value); len(r) > longestShown {
-		return string(r[:longestShown]) + "…"
+// shown cuts rest so that a line of the question fits in 80 columns. It leaves
+// whole as it is, and the "/" that ends a host.
+func shown(whole, rest string) string {
+	const longest = 57
+	r := []rune(rest)
+	if room := max(longest-len(whole), 1); len(r) > room {
+		return whole + string(r[:room]) + "…"
 	}
-	return value
+	return whole + rest
 }
 
 // shownPage is the page without its query.
@@ -245,11 +246,11 @@ func shownPage(cfg DeepLinkConfig) string {
 	if err != nil {
 		return ""
 	}
-	page := u.Scheme + "://" + u.Host + u.EscapedPath()
+	path := u.EscapedPath()
 	if u.RawQuery != "" || u.Fragment != "" {
-		page += "…"
+		path += "…"
 	}
-	return shown(page)
+	return shown(u.Scheme+"://"+u.Host, path)
 }
 
 // clientLogin is the account name given to the client that the link opens.
@@ -339,7 +340,8 @@ func deepLinkPromptText(cfg DeepLinkConfig, known bool) string {
 	if proto == "" {
 		proto = "(auto)"
 	}
-	_, server, _ := strings.Cut(cfg.ServerURL, "://")
+	host := serverHost(cfg.ServerURL)
+	_, path, _ := strings.Cut(cfg.ServerURL, "://"+host)
 	action := "Connexion demandée"
 	if cfg.Action == "drive" {
 		action = "Montage de lecteur demandé"
@@ -350,7 +352,7 @@ func deepLinkPromptText(cfg DeepLinkConfig, known bool) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "  ⚠ %s par un lien externe\n", action)
-	fmt.Fprintf(&b, "    Serveur   : %s\n", shown(server))
+	fmt.Fprintf(&b, "    Serveur   : %s\n", shown(host, path))
 	fmt.Fprintf(&b, "    Compte    : %s\n", account)
 	fmt.Fprintf(&b, "    Ressource : #%d\n", cfg.ResourceID)
 	if cfg.Action != "drive" {
@@ -360,7 +362,7 @@ func deepLinkPromptText(cfg DeepLinkConfig, known bool) string {
 		fmt.Fprintf(&b, "    Lecteur   : %s:\n", strings.ToUpper(cfg.DriveLetter))
 	}
 	if words := strings.Fields(cfg.clientLogin()); len(words) > 0 {
-		fmt.Fprintf(&b, "    Utilisateur : « %s »\n", shown(strings.Join(words, " ")))
+		fmt.Fprintf(&b, "    Utilisateur : « %s »\n", shown("", strings.Join(words, " ")))
 	}
 	fmt.Fprintf(&b, "    Port local : 127.0.0.1:%d\n", cfg.LocalPort)
 	if cfg.opensPage() {

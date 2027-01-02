@@ -117,20 +117,21 @@ func TestDeepLinkPromptTextSaysWhatOpens(t *testing.T) {
 		},
 		"connect?redirect-url=https://bastion.example/%E2%80%AE%23/home": {"Page ouverte : https://bastion.example/%E2%80%AE…\n"},
 		"connect?redirect-url=http://127.0.0.1:40000/" + strings.Repeat("a", 200) + "/fin": {
-			"Page ouverte : http://127.0.0.1:40000/" + strings.Repeat("a", 77) + "…\n",
+			"Page ouverte : http://127.0.0.1:40000/" + strings.Repeat("a", 34) + "…\n",
 		},
 		"connect?protocol=rdp&token=eft_x&rdp-user=marie" + strings.Repeat("+", 90) + "Serveur+:+bastion": {
 			"Protocole : rdp", "Utilisateur : « marie Serveur : bastion »\n", "Port local : 127.0.0.1:40000", "-Page",
 		},
-		"connect?protocol=rdp&rdp-user=" + strings.Repeat("é", 101): {"Utilisateur : « " + strings.Repeat("é", 100) + "… »\n"},
-		"connect?protocol=ssh&ssh-user=root&rdp-user=marie":         {"Protocole : ssh", "Utilisateur : « root »\n", "-Page"},
+		"connect?protocol=rdp&rdp-user=" + strings.Repeat("é", 58): {"Utilisateur : « " + strings.Repeat("é", 57) + "… »\n"},
+		"connect?protocol=ssh&ssh-user=root&rdp-user=marie":        {"Protocole : ssh", "Utilisateur : « root »\n", "-Page"},
 		// A name that no client gets.
 		"connect?protocol=rdp&user=root&letter=Q":      {"-Utilisateur", "-Lecteur"},
 		"connect?protocol=http&user=root&rdp-user=bob": {"-Utilisateur"},
 		"drive?protocol=ssh&user=root&letter=q":        {"Lecteur   : Q:\n", "-Utilisateur"},
 
 		"connect?server=https://bastion.example:8443/fort%2523":                     {"Serveur   : bastion.example:8443/fort%23\n"},
-		"connect?server=https://" + strings.Repeat("a", 100) + "/fort&protocol=ssh": {"Serveur   : " + strings.Repeat("a", 100) + "…\n"},
+		"connect?server=https://s/" + strings.Repeat("-", 60):                       {"Serveur   : s/" + strings.Repeat("-", 55) + "…\n"},
+		"connect?server=https://" + strings.Repeat("a", 100) + "/fort&protocol=ssh": {"Serveur   : " + strings.Repeat("a", 100) + "/…\n"},
 		"connect?protocol=postgres&no-browser=1":                                    {"Port local : 127.0.0.1:40000", "-Page"},
 		"drive?redirect-url=http%3A%2F%2F127.0.0.1%3A40000":                         {"Montage de lecteur demandé par", "Compte    : " + saved, "Port local", "-Protocole", "-Page", "-Lecteur"},
 	} {
