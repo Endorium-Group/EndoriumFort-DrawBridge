@@ -42,6 +42,32 @@ func validRDPLogin(user string) bool {
 	return true
 }
 
+// validLinkLogin reports whether the RDP user of a link shows as it is in the
+// link's question, where it stands between « and ».
+func validLinkLogin(user string) bool {
+	return len(user) <= 256 && !manyMarksRE.MatchString(user) && !strings.ContainsFunc(user, func(r rune) bool {
+		switch {
+		case r == '«' || r == '»':
+			return true
+		case r <= unicode.MaxLatin1:
+			return !unicode.IsPrint(r)
+		}
+		return !unicode.In(r, unicode.L, unicode.M, unicode.N) && r != '’' && r != '・' ||
+			unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+	})
+}
+
+// manyMarksRE: a name needs no more than six marks on a letter, and a longer
+// pile leaves its line.
+var manyMarksRE = regexp.MustCompile(`\pM{7}`)
+
+// longestHost counts the port too: the question shows a host whole.
+const longestHost = 100
+
+// linkHostRE: a console writes its own address as its browser does, in these
+// characters only (xn-- for the other letters).
+var linkHostRE = regexp.MustCompile(`^(?:[a-z0-9._-]+|\[[0-9a-f:.]+\])(?::[0-9]+)?$`)
+
 // safeArgRE matches the arguments the agent builds for ssh: option names,
 // numbers, the host key alias and user@127.0.0.1.
 var safeArgRE = regexp.MustCompile(`^[A-Za-z0-9._@\\=:/\[\]-]+$`)

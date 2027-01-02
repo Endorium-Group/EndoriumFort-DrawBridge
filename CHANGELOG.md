@@ -50,3 +50,11 @@ Changes since agent 1.2.3:
   nobody to ask. `settings set rdp.drives never` refuses in advance. In every other case
   the `.rdp` file says that no drive is shared, also without a profile (END-317).
 - A link that names a protocol which the agent does not know is refused (END-317).
+- The question of a link gives all that it opens: the bastion account it uses, the local
+  port, the drive letter and the page as well. A link is refused when its server name is
+  not written as in an address bar or passes 100 characters, and when its RDP user holds
+  anything but letters, digits, spaces and the usual signs. A link no longer sets `manage`
+  nor `tui`, which stay options of `connect`. The macOS launcher takes only the characters
+  of a console's links. Remmina gets the RDP user with its domain, or opens without the
+  name when the address cannot hold it. In `kdialog` too, the default answer refuses and a
+  name shows as it is (END-392).

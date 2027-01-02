@@ -22,7 +22,7 @@ func TestValidSSHLogin(t *testing.T) {
 }
 
 func TestValidRDPLogin(t *testing.T) {
-	for _, u := range []string{"", "Administrator", `CORP\Jean Dupont`, "jérôme@corp.local"} {
+	for _, u := range []string{"", "Administrator", `CORP\Jean Dupont`, "jérôme@corp.local", "svc€", "Jean–Pierre"} {
 		if !validRDPLogin(u) {
 			t.Errorf("validRDPLogin(%q) = false, want true", u)
 		}
@@ -30,6 +30,23 @@ func TestValidRDPLogin(t *testing.T) {
 	for _, u := range []string{"a\r\ndrivestoredirect:s:*", "a\nb", "a\x00b", "a\u2028b", strings.Repeat("a", 257)} {
 		if validRDPLogin(u) {
 			t.Errorf("validRDPLogin(%q) = true, want false", u)
+		}
+	}
+}
+
+func TestValidLinkLogin(t *testing.T) {
+	for _, u := range []string{"", "Administrator", `CORP\Jean Dupont`, "jérôme@corp.local", "Ἀθηνᾶ", "अनिता", "李雷・2", "O'Brien (ext) & fils$", "Caisse n°2", "o’brien", "Gal·la", "a" + strings.Repeat("\u0301", 6) + "b"} {
+		if !validLinkLogin(u) {
+			t.Errorf("validLinkLogin(%q) = false, want true", u)
+		}
+	}
+	for _, u := range []string{
+		"a\r\ndrivestoredirect:s:*", "a\nb", "a\x00b", "a\u2028b", strings.Repeat("a", 257),
+		"a\u202eb", "a\u2066b", "a\u200bb", "a\u00adb", "a\u00a0b", "a\u009bb", "a\u3164b", "a\ufe0fb", "a\xffb",
+		"a\u2800b", "a\U0001d159b", "a » b", "« a", "a⟫b", "a\u2e3bb", "a€", "a" + strings.Repeat("\u0301", 7) + "b",
+	} {
+		if validLinkLogin(u) {
+			t.Errorf("validLinkLogin(%q) = true, want false", u)
 		}
 	}
 }

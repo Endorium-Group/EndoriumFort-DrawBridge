@@ -129,6 +129,10 @@ jobs:
         working-directory: agent
         run: mise exec -- go build ./...
 
+      # Only a release compiles it, with this target (build-pkg.sh).
+      - name: Check the launcher
+        run: xcrun --sdk macosx swiftc -typecheck -target arm64-apple-macosx12.0 agent/packaging/macos/EndoriumFortAgentLauncher.swift
+
   agent-windows:
     name: Agent Build & Test (windows-latest)
     needs: changes

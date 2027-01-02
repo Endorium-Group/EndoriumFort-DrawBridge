@@ -145,3 +145,25 @@ func TestSSHHostKeyAlias(t *testing.T) {
 		t.Errorf("empty server: got %q", got)
 	}
 }
+
+func TestRemminaAddress(t *testing.T) {
+	for user, want := range map[string]string{
+		"":                   "rdp://127.0.0.1:3390",
+		"marie":              "rdp://marie@127.0.0.1:3390",
+		` CORP\Jean Dupont `: `rdp://CORP\Jean Dupont@127.0.0.1:3390`,
+		"jérôme_k-2.ext":     "rdp://jérôme_k-2.ext@127.0.0.1:3390",
+		"अनिता":              "rdp://अनिता@127.0.0.1:3390",
+		"O'Brien (x) & y$":   "rdp://O'Brien (x) & y$@127.0.0.1:3390",
+		// Remmina would read these as another host, a password or a title.
+		"marie@corp.example":       "rdp://127.0.0.1:3390",
+		"marie@host.example:3389/": "rdp://127.0.0.1:3390",
+		"marie:secret":             "rdp://127.0.0.1:3390",
+		"host.example%":            "rdp://127.0.0.1:3390",
+		"host.example?a=b":         "rdp://127.0.0.1:3390",
+		"host.example/":            "rdp://127.0.0.1:3390",
+	} {
+		if got := remminaAddress(3390, user); got != want {
+			t.Errorf("%q: %s, want %s", user, got, want)
+		}
+	}
+}
